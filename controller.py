@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import re
 import sys
 from urllib.request import Request, urlopen
@@ -74,6 +75,31 @@ def format_report(marker, head, result):
     return "\n\n".join(lines)
 
 
+def review_once(job, directory):
+    directory.mkdir(mode=0o700, exist_ok=True)
+    state = directory / f'{job["repo"]}-{job["number"]}'
+    data = json.loads(state.read_bytes()) if state.exists() else {}
+    if data.get("head") != job["head"]:
+        data = {"head": job["head"], "attempts": 0}
+    if "body" in data:
+        return data["body"]
+    if data["attempts"] >= 2 and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        print("Two attempts failed. Dispatch the workflow manually to retry.")
+        return None
+
+    def save():
+        temp = state.with_suffix(".tmp")
+        temp.write_text(json.dumps(data))
+        temp.replace(state)
+
+    data["attempts"] += 1
+    save()
+    result = review({k: job[k] for k in ("repo", "base", "head")})
+    data["body"] = format_report(job["marker"], job["head"], result)
+    save()
+    return data["body"]
+
+
 def process(repo, pr):
     root = f"repos/example-owner/{repo}"
     number, head = pr["number"], pr["head"]["sha"]
@@ -86,10 +112,12 @@ def process(repo, pr):
     if not allowed(pr):
         return
     print(f"Reviewing {repo} #{number} at {head}", flush=True)
-    result = review({"repo": repo, "base": pr["base"]["sha"], "head": head})
-    body = format_report(marker, head, result)
-    if allowed(api(f"{root}/pulls/{number}")):
+    directory = Path.home() / ".ocr-pending"
+    job = {"repo": repo, "number": number, "base": pr["base"]["sha"], "head": head, "marker": marker}
+    body = review_once(job, directory)
+    if body and allowed(api(f"{root}/pulls/{number}")):
         api(path, {"body": body})
+        (directory / f"{repo}-{number}").unlink(missing_ok=True)
 
 
 def main():
