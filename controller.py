@@ -35,11 +35,11 @@ def review(job):
 
 
 def eligible(root, pr, comments, marker):
-    if pr["state"] != "open" or pr["user"]["type"] != "User":
+    if pr["state"] != "open":
         return False
     if any(c["user"]["login"] == "example-owner" and c["body"].startswith(marker) for c in comments):
         return False
-    if pr["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}:
+    if pr["user"]["type"] == "User" and pr["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}:
         return True
     command = "/open-code-review " + pr["head"]["sha"]
     for c in comments:
