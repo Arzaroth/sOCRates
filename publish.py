@@ -1,7 +1,7 @@
 import re
 from urllib.error import HTTPError
 
-from report import artifact, block, clean, summary, verdict
+from report import artifact, block, clean, summary
 
 
 def added_lines(patch):
@@ -44,6 +44,7 @@ def checks(api, root, head):
         except HTTPError as e:
             if e.code not in (403, 404):
                 raise
+            e.close()
             continue
         for c in response.get("check_runs", []):
             results.append({"name": c["name"], "state": c.get("conclusion") or c["status"]})
@@ -62,6 +63,7 @@ def status(api, root, head, state, description, link=None):
     except HTTPError as e:
         if e.code not in (403, 404):
             raise
+        e.close()
         print("Commit status not permitted", root, e.code)
 
 
@@ -83,6 +85,7 @@ def publish(api, pages, job, result, history, latest):
     except HTTPError as e:
         if e.code not in (403, 404, 413, 422):
             raise
+        e.close()
         print("Artifact unavailable", repo, number, e.code)
     inline = False
     if rows:
@@ -99,6 +102,7 @@ def publish(api, pages, job, result, history, latest):
             except HTTPError as e:
                 if e.code not in (403, 422):
                     raise
+                e.close()
                 print("Inline comments unavailable", repo, number, e.code)
     comments = latest()
     if comments is None:

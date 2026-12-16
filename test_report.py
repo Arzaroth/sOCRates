@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 from evidence import contracts
 from publish import added_lines, inline_comments, publish
-from report import artifact, classify, summary
+from report import artifact, classify
 
 
 class Reporting(TestCase):
