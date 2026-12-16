@@ -4,7 +4,7 @@ BASELINE = {
     ".github/workflows/baseline.yml": "100644 blob 0ad2049b60fa61a7a47247962b3ad06aa8807ebd",
     ".repo/brain.py": "100644 blob 3a39d4522151de72425c39dccb437037a2a50f0d",
     ".repo/scan": "100755 blob 5af751824a58c62ddb486e78b3358c345d59940a",
-    ".repo/security.py": "100644 blob 752126555d165def7bbbdef669cf6fe3a469cc6d",
+    ".repo/security.py": "100644 blob da4d160ecf02d69a51408d790dece1fe31e6c701",
     ".repo/semgrep.yml": "100644 blob 8d31d0b46568f6d511b7dbe2f98025c069e356a7",
 }
 
