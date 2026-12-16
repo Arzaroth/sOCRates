@@ -2,12 +2,15 @@ import json
 import os
 import re
 import sys
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 from policy import REPOS
 from publish import publish, status
 from report import classify, verdict
+
+SCAN_ERRORS = (OSError, HTTPException, LookupError, TypeError, ValueError, RuntimeError)
 
 
 def api(path, body=None, method=None):
@@ -168,10 +171,10 @@ def main():
             for pr in pages(f"repos/example-owner/{repo}/pulls"):
                 try:
                     process(repo, pr)
-                except Exception as error:
+                except SCAN_ERRORS as error:
                     print(repo, pr["number"], type(error).__name__, getattr(error, "code", ""))
                     failed = True
-        except Exception as error:
+        except SCAN_ERRORS as error:
             print(repo, type(error).__name__, getattr(error, "code", ""))
             failed = True
     if failed:

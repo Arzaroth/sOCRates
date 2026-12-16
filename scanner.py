@@ -23,7 +23,7 @@ def scan(manual):
     os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch" if manual else "schedule"
     try:
         controller.main()
-    except (Exception, SystemExit) as exc:
+    except (*controller.SCAN_ERRORS, SystemExit) as exc:
         print("Scan failed", type(exc).__name__, getattr(exc, "code", ""), flush=True)
         return b"error"
     return b"ok"

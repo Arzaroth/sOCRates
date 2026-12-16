@@ -153,7 +153,14 @@ class Handler(BaseHTTPRequestHandler):
             job = json.loads(self.rfile.read(size))
             with tempfile.TemporaryDirectory() as home:
                 response = json.dumps(review(job, Path(home))).encode()
-        except Exception as error:
+        except (
+            OSError,
+            LookupError,
+            TypeError,
+            ValueError,
+            RuntimeError,
+            subprocess.SubprocessError,
+        ) as error:
             print("Review failed", type(error).__name__, flush=True)
             self.send_error(502, "Review failed")
             return

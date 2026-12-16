@@ -1,5 +1,6 @@
 import json
 import subprocess
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -21,7 +22,7 @@ Use plain text, no markup or links. Stay under 450 words."""
 def parse(text, paths):
     data = json.loads(text.strip().removeprefix("```json").removesuffix("```"))
     if not isinstance(data, dict):
-        raise ValueError("Invalid overview")
+        raise TypeError("Invalid overview")
 
     def field(obj, name, limit):
         val = obj[name]
@@ -114,6 +115,7 @@ def summarize(*args):
         return overview(*args)
     except (
         OSError,
+        HTTPException,
         ValueError,
         KeyError,
         TypeError,
