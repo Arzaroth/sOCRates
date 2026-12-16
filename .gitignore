@@ -3,3 +3,6 @@ private/
 bootstrap/
 bin/
 *.env
+state/
+publisher/
+dispatch/
