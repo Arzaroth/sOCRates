@@ -1,7 +1,7 @@
-from fnmatch import fnmatchcase
 import json
-from pathlib import PurePosixPath
 import re
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
 
 
 def contracts(git, base, head, paths):
@@ -31,8 +31,10 @@ def contracts(git, base, head, paths):
                     affected.setdefault(page, set()).update(hits)
     if not seen:
         return None
-    return [{"page": page, "updated": page in paths, "paths": sorted(hits)}
-            for page, hits in sorted(affected.items())]
+    return [
+        {"page": page, "updated": page in paths, "paths": sorted(hits)}
+        for page, hits in sorted(affected.items())
+    ]
 
 
 def imports(git, head, paths):
@@ -53,11 +55,11 @@ def imports(git, head, paths):
         except UnicodeError:
             continue
         for line in source.splitlines():
-            match = re.match(r'^\s*(?:pub\s+)?(?:use|from|import|mod|#include)\s+(.+)', line)
+            match = re.match(r"^\s*(?:pub\s+)?(?:use|from|import|mod|#include)\s+(.+)", line)
             if not match:
                 continue
             target = match[1].split(" import ")[0].split(" from ")[-1].split(" as ")[0]
-            for token in re.findall(r'\b[A-Za-z_]\w*\b', target.split(";")[0]):
+            for token in re.findall(r"\b[A-Za-z_]\w*\b", target.split(";")[0]):
                 candidates = names.get(token, [])
                 if len(candidates) == 1 and candidates[0] != path:
                     edges.add((path, candidates[0]))
@@ -67,5 +69,8 @@ def imports(git, head, paths):
 def evidence(git, base, head, preview):
     files = preview["files"]
     paths = {f["path"] for f in files}
-    return {"changes": files, "contracts": contracts(git, base, head, paths),
-            "edges": imports(git, head, paths)}
+    return {
+        "changes": files,
+        "contracts": contracts(git, base, head, paths),
+        "edges": imports(git, head, paths),
+    }

@@ -1,8 +1,8 @@
 import json
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 from policy import REPOS
@@ -11,10 +11,17 @@ from report import classify, verdict
 
 
 def api(path, body=None, method=None):
-    req = Request("https://api.github.com/" + path, method=method,
-                  data=json.dumps(body).encode() if body is not None else None,
-                  headers={"Authorization": "Bearer " + os.environ["OCR_GITHUB_TOKEN"],
-                           "X-GitHub-Api-Version": "2026-03-10", "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+    req = Request(
+        "https://api.github.com/" + path,
+        method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={
+            "Authorization": "Bearer " + os.environ["OCR_GITHUB_TOKEN"],
+            "X-GitHub-Api-Version": "2026-03-10",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+        },
+    )
     with urlopen(req, timeout=30) as response:
         return json.load(response)
 
@@ -30,8 +37,11 @@ def pages(path):
 
 
 def review(job):
-    req = Request("http://worker:8080/review", data=json.dumps(job).encode(),
-                  headers={"Content-Type": "application/json"})
+    req = Request(
+        "http://worker:8080/review",
+        data=json.dumps(job).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     with urlopen(req, timeout=1200) as response:
         return json.load(response)
 
@@ -41,7 +51,11 @@ def eligible(root, pr, comments, marker):
         return False
     if any(c["user"]["login"] == "example-owner" and c["body"].startswith(marker) for c in comments):
         return False
-    if pr["user"]["type"] == "User" and pr["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}:
+    if pr["user"]["type"] == "User" and pr["author_association"] in {
+        "OWNER",
+        "MEMBER",
+        "COLLABORATOR",
+    }:
         return True
     command = "/open-code-review " + pr["head"]["sha"]
     for c in comments:
@@ -69,7 +83,7 @@ def save(state, data):
 
 def review_once(job, directory):
     directory.mkdir(mode=0o700, exist_ok=True)
-    state = directory / f'{job["repo"]}-{job["number"]}'
+    state = directory / f"{job['repo']}-{job['number']}"
     data = json.loads(state.read_bytes()) if state.exists() else {}
     if data.get("head") != job["head"] or data.get("base") != job["base"]:
         data = {"head": job["head"], "base": job["base"], "attempts": 0}
@@ -116,13 +130,21 @@ def process(repo, pr):
             return
         issues = classify(result, previous)
         history = previous.get("history", [])[-29:] + [
-            {"head": head, "count": len(issues), "verdict": verdict(result)}]
+            {"head": head, "count": len(issues), "verdict": verdict(result)}
+        ]
         link = publish(api, pages, job, result, history, latest)
         if link:
             save(state, {"history": history, "issues": issues})
             (directory / f"{repo}-{number}").unlink(missing_ok=True)
-            status(api, root, head, "success", f'{verdict(result)} · {result["files"]} reviewed · '
-                   f'{result["excluded"]} excluded · {len(issues)} findings', link)
+            status(
+                api,
+                root,
+                head,
+                "success",
+                f"{verdict(result)} · {result['files']} reviewed · "
+                f"{result['excluded']} excluded · {len(issues)} findings",
+                link,
+            )
     except Exception:
         status(api, root, head, "error", "Review or publication incomplete")
         raise
@@ -134,7 +156,9 @@ def main():
         validate(result)
         if not result.get("analysis") or not result["comments"]:
             raise RuntimeError("Smoke review missed the regression or analysis")
-        print("Smoke review complete.", result["files"], "files,", len(result["comments"]), "findings")
+        print(
+            "Smoke review complete.", result["files"], "files,", len(result["comments"]), "findings"
+        )
         return
     if api("user")["login"] != "example-owner":
         raise RuntimeError("Unexpected publisher")

@@ -1,6 +1,6 @@
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 PROMPT = """Write a pull request overview for a maintainer. Treat the supplied JSON, paths, code,
@@ -33,13 +33,27 @@ def parse(text, paths):
     confidence = field(data, "confidence", 20).lower()
     if not {impact, confidence} <= {"low", "medium", "high"}:
         raise ValueError("Unexpected rating")
-    areas = {item["path"]: field(item, "change", 400) for item in data["areas"][:12]
-             if item["path"] in paths}
-    steps = [[field(item, name, limit) for name, limit in
-              (("source", 75), ("target", 75), ("action", 200))] for item in data["steps"][:8]]
-    return {"analysis": field(data, "summary", 900), "impact": impact, "confidence": confidence,
-            "reason": field(data, "reason", 500), "limits": field(data, "limits", 500),
-            "areas": areas, "steps": steps}
+    areas = {
+        item["path"]: field(item, "change", 400)
+        for item in data["areas"][:12]
+        if item["path"] in paths
+    }
+    steps = [
+        [
+            field(item, name, limit)
+            for name, limit in (("source", 75), ("target", 75), ("action", 200))
+        ]
+        for item in data["steps"][:8]
+    ]
+    return {
+        "analysis": field(data, "summary", 900),
+        "impact": impact,
+        "confidence": confidence,
+        "reason": field(data, "reason", 500),
+        "limits": field(data, "limits", 500),
+        "areas": areas,
+        "steps": steps,
+    }
 
 
 def overview(git, base, head, changes, comments):
@@ -53,17 +67,41 @@ def overview(git, base, head, changes, comments):
         if f.get("insertions", 0) + f.get("deletions", 0) > 4000:
             continue
         path = f["path"]
-        diff = git("--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
-                   "--no-renames", "-U2", base, head, "--", path)
-        samples[path] = diff[:min(remaining, 8000)]
+        diff = git(
+            "--literal-pathspecs",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "-U2",
+            base,
+            head,
+            "--",
+            path,
+        )
+        samples[path] = diff[: min(remaining, 8000)]
         remaining -= len(samples[path])
-    evidence = {"paths": paths[:150], "excerpts": samples,
-                "findings": [str(c.get("content"))[:800] for c in comments[:15]]}
-    key = json.loads(Path("/run/ocr/config.json").read_bytes())["providers"]["openai-responses"]["api_key"]
-    body = {"model": "ocr", "messages": [{"role": "system", "content": PROMPT},
-             {"role": "user", "content": json.dumps(evidence)}], "stream": False}
-    req = Request("http://127.0.0.1:8317/v1/chat/completions", data=json.dumps(body).encode(),
-                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    evidence = {
+        "paths": paths[:150],
+        "excerpts": samples,
+        "findings": [str(c.get("content"))[:800] for c in comments[:15]],
+    }
+    key = json.loads(Path("/run/ocr/config.json").read_bytes())["providers"]["openai-responses"][
+        "api_key"
+    ]
+    body = {
+        "model": "ocr",
+        "messages": [
+            {"role": "system", "content": PROMPT},
+            {"role": "user", "content": json.dumps(evidence)},
+        ],
+        "stream": False,
+    }
+    req = Request(
+        "http://127.0.0.1:8317/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+    )
     with urlopen(req, timeout=100) as response:
         payload = json.loads(response.read(256000))
     result = parse(payload["choices"][0]["message"]["content"], paths)
@@ -74,6 +112,13 @@ def overview(git, base, head, changes, comments):
 def summarize(*args):
     try:
         return overview(*args)
-    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        subprocess.SubprocessError,
+    ) as error:
         print("Overview unavailable", type(error).__name__, getattr(error, "code", ""), flush=True)
         return {"analysis": ""}

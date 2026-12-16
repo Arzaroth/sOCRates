@@ -1,7 +1,7 @@
-from collections import defaultdict
 import hashlib
-from html import escape
 import re
+from collections import defaultdict
+from html import escape
 
 
 def clean(text):
@@ -47,16 +47,23 @@ def verdict(r):
 
 
 def summary(marker, head, r, link=None, inline=True):
-    lines = [marker, f'### Open Code Review · {verdict(r)}',
-             f'`{head[:12]}` · {r.get("files", 0)} reviewed · {r["excluded"]} excluded']
+    lines = [
+        marker,
+        f"### Open Code Review · {verdict(r)}",
+        f"`{head[:12]}` · {r.get('files', 0)} reviewed · {r['excluded']} excluded",
+    ]
     if r.get("skipped"):
         lines.append("Review skipped. No supported files.")
     else:
         findings = r["comments"]
         new = sum(f.get("state") == "New" for f in findings)
-        lines.append(f'{new} new · {len(findings)-new} recurring · {len(r.get("absent", []))} no longer reported')
+        lines.append(
+            f"{new} new · {len(findings) - new} recurring · {len(r.get('absent', []))} no longer reported"
+        )
         if r.get("impact"):
-            lines.append(f'**{r["impact"].capitalize()} impact** · {r["confidence"]} confidence in assessment')
+            lines.append(
+                f"**{r['impact'].capitalize()} impact** · {r['confidence']} confidence in assessment"
+            )
         if r.get("analysis"):
             lines.append(block(r["analysis"].split("\n\n")[0][:550]))
         else:
@@ -69,13 +76,17 @@ def summary(marker, head, r, link=None, inline=True):
     for f in r.get("comments", []):
         if link and inline and f.get("inline"):
             continue
-        row = block(f'{f["severity"]} · {f["path"]}:{f["start_line"]}\n{f["content"]}')
+        row = block(f"{f['severity']} · {f['path']}:{f['start_line']}\n{f['content']}")
         if sum(map(len, details)) + len(row) > 40000:
             details.append("Additional findings omitted due to size.")
             break
         details.append(row)
     if details:
-        lines += ["<details><summary>Findings outside inline comments</summary>", *details, "</details>"]
+        lines += [
+            "<details><summary>Findings outside inline comments</summary>",
+            *details,
+            "</details>",
+        ]
     return "\n\n".join(lines)
 
 
@@ -94,7 +105,7 @@ def prose(markdown):
             else:
                 rows.append(f"<table><tr>{row}</tr></table>")
         elif line.startswith("#"):
-            rows.append(f'<h3>{html(line.lstrip("# "))}</h3>')
+            rows.append(f"<h3>{html(line.lstrip('# '))}</h3>")
         else:
             rows.append(f"<p>{html(line)}</p>")
     rendered = re.sub(r"`([^`<>\n]+)`", r"<code>\1</code>", "".join(rows))
@@ -108,13 +119,15 @@ def tour(r):
         area = "/".join(parts[:2]) if len(parts) > 2 else parts[0] if len(parts) == 2 else "Root"
         areas[area].append(f)
     for area, files in sorted(areas.items()):
-        yield f'<details><summary>{html(area)} · {len(files)} files</summary>'
+        yield f"<details><summary>{html(area)} · {len(files)} files</summary>"
         for f in files:
             label = "Reviewed" if f["will_review"] else f.get("exclude_reason") or "Excluded"
-            yield (f'<p><code>{html(f["path"])}</code> · {html(f["status"])} '
-                   f'<b class="good">+{int(f.get("insertions",0))}</b> / −{int(f.get("deletions",0))} · {html(label)}</p>')
+            yield (
+                f"<p><code>{html(f['path'])}</code> · {html(f['status'])} "
+                f'<b class="good">+{int(f.get("insertions", 0))}</b> / −{int(f.get("deletions", 0))} · {html(label)}</p>'
+            )
             if f["path"] in r.get("areas", {}):
-                yield f'<p>{html(r["areas"][f["path"]])}</p>'
+                yield f"<p>{html(r['areas'][f['path']])}</p>"
         yield "</details>"
 
 
@@ -123,7 +136,8 @@ def artifact(repo, number, head, r, history):
     skipped = r.get("skipped")
     analysis = r.get("analysis") or "Behavior analysis unavailable."
     priority = "warn" if comments or skipped else "good"
-    output = ["""<!doctype html><html lang="en"><meta charset="utf-8">
+    output = [
+        """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Open Code Review</title>
@@ -143,49 +157,76 @@ code{padding:2px 4px;background:light-dark(#eef3f6,#223040);border-radius:4px}
 table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px;border-bottom:1px solid var(--edge)}
 tr:first-child{font-weight:bold}.edge{display:grid;grid-template-columns:1fr 30px 1fr;align-items:center;text-align:center;gap:6px;margin:8px 0}
 </style><body>""",
-        f'<header><b>OPEN CODE REVIEW</b> · {html(repo)} #{int(number)} · <code>{html(head[:12])}</code>',
+        f"<header><b>OPEN CODE REVIEW</b> · {html(repo)} #{int(number)} · <code>{html(head[:12])}</code>",
         f'<h1 class="{priority}">{verdict(r)}</h1>',
-        f'{r.get("files",0)} files reviewed · {r["excluded"]} excluded · {len(comments)} findings</header>']
+        f"{r.get('files', 0)} files reviewed · {r['excluded']} excluded · {len(comments)} findings</header>",
+    ]
     if not skipped:
-        output.append(f'<section>{prose(analysis[:24000])}</section>')
+        output.append(f"<section>{prose(analysis[:24000])}</section>")
     if r.get("impact"):
-        output.append(f'<p><b>{html(r["impact"].capitalize())} impact</b> · {html(r["reason"])}</p>')
-        output.append(f'<p><b>{html(r["confidence"].capitalize())} confidence in assessment</b> · {html(r["limits"])}</p>')
+        output.append(
+            f"<p><b>{html(r['impact'].capitalize())} impact</b> · {html(r['reason'])}</p>"
+        )
+        output.append(
+            f"<p><b>{html(r['confidence'].capitalize())} confidence in assessment</b> · {html(r['limits'])}</p>"
+        )
     if r.get("steps"):
-        output.append('<h2>How the change works</h2><p class="meta">Inferred from the diff. Expand a step for details.</p>')
+        output.append(
+            '<h2>How the change works</h2><p class="meta">Inferred from the diff. Expand a step for details.</p>'
+        )
         for i, (src, dst, action) in enumerate(r["steps"], 1):
-            output.append(f'<details><summary>{i}. {html(src)} → {html(dst)}</summary><p>{html(action)}</p></details>')
+            output.append(
+                f"<details><summary>{i}. {html(src)} → {html(dst)}</summary><p>{html(action)}</p></details>"
+            )
     output.append("<h2>Findings</h2>")
     for f in comments:
-        output.append(f'<article><b>{html(f["severity"]).upper()} · {html(f["state"])}</b> '
-                      f'<code>{html(f["path"])}:{int(f["start_line"])}</code>{prose(f["content"][:5000])}')
+        output.append(
+            f"<article><b>{html(f['severity']).upper()} · {html(f['state'])}</b> "
+            f"<code>{html(f['path'])}:{int(f['start_line'])}</code>{prose(f['content'][:5000])}"
+        )
         if f.get("suggestion_code"):
-            output.append(f'<details><summary>Suggested change</summary><pre>{html(f["suggestion_code"][:2500])}</pre></details>')
+            output.append(
+                f"<details><summary>Suggested change</summary><pre>{html(f['suggestion_code'][:2500])}</pre></details>"
+            )
         output.append("</article>")
     if not comments:
-        output.append("<p>No supported changes to review.</p>" if skipped else "<p>No findings in the reviewed scope.</p>")
+        output.append(
+            "<p>No supported changes to review.</p>"
+            if skipped
+            else "<p>No findings in the reviewed scope.</p>"
+        )
     if r.get("absent"):
-        output.append('<details><summary>No longer reported · verify before closing</summary>')
+        output.append("<details><summary>No longer reported · verify before closing</summary>")
         for f in r["absent"]:
-            output.append(f'<p><code>{html(f["path"])}:{int(f["start_line"])}</code> {html(f["content"][:600])}</p>')
+            output.append(
+                f"<p><code>{html(f['path'])}:{int(f['start_line'])}</code> {html(f['content'][:600])}</p>"
+            )
         output.append("</details>")
     output.append("<h2>Code tour</h2>")
     output.extend(tour(r))
     if r.get("edges"):
-        output.append('<h2>Import map</h2><p class="meta">Likely references between changed files, inferred from module names.</p>')
+        output.append(
+            '<h2>Import map</h2><p class="meta">Likely references between changed files, inferred from module names.</p>'
+        )
         groups = defaultdict(list)
         for src, dst in r["edges"]:
             groups[src].append(dst)
         for src, targets in groups.items():
-            output.append(f'<details open><summary>{html(src)}</summary>')
+            output.append(f"<details open><summary>{html(src)}</summary>")
             for dst in targets:
-                output.append(f'<div class="edge"><code>{html(src)}</code><b>→</b><code>{html(dst)}</code></div>')
+                output.append(
+                    f'<div class="edge"><code>{html(src)}</code><b>→</b><code>{html(dst)}</code></div>'
+                )
             output.append("</details>")
-    output.append("<h2>Verification</h2><p>Static review only. OCR did not execute PR code or tests.</p>")
+    output.append(
+        "<h2>Verification</h2><p>Static review only. OCR did not execute PR code or tests.</p>"
+    )
     if r.get("analysis"):
-        output.append(f'<p>Overview based on excerpts from {int(r.get("sampled", 0))} reviewed files and OCR findings.</p>')
+        output.append(
+            f"<p>Overview based on excerpts from {int(r.get('sampled', 0))} reviewed files and OCR findings.</p>"
+        )
     for check in r.get("checks", []):
-        output.append(f'<p>{html(check["name"])} · <b>{html(check["state"])}</b></p>')
+        output.append(f"<p>{html(check['name'])} · <b>{html(check['state'])}</b></p>")
     if not r.get("checks"):
         output.append("<p>CI results unavailable at review time.</p>")
     output.append("<h3>Brain contracts</h3>")
@@ -195,8 +236,12 @@ tr:first-child{font-weight:bold}.edge{display:grid;grid-template-columns:1fr 30p
         output.append("<p>No matched contracts.</p>")
     for page in r.get("contracts") or []:
         label = "Page changed" if page["updated"] else "Check for drift"
-        output.append(f'<details><summary>{label} · {html(page["page"])}</summary><pre>{html(chr(10).join(page["paths"]))}</pre></details>')
+        output.append(
+            f"<details><summary>{label} · {html(page['page'])}</summary><pre>{html(chr(10).join(page['paths']))}</pre></details>"
+        )
     output.append("<h2>Review history</h2>")
     for row in reversed(history):
-        output.append(f'<p><code>{html(row["head"][:12])}</code> · {html(row["verdict"])} · {int(row["count"])} findings</p>')
+        output.append(
+            f"<p><code>{html(row['head'][:12])}</code> · {html(row['verdict'])} · {int(row['count'])} findings</p>"
+        )
     return "".join(output) + "</body></html>"

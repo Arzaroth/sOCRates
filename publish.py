@@ -25,11 +25,18 @@ def inline_comments(r, files):
         path, line = finding["path"], finding["start_line"]
         if finding["state"] != "New" or line not in changes.get(path, {}) or len(comments) >= 20:
             continue
-        body = block(f'{finding["severity"]} · {finding["content"][:5000]}')
+        body = block(f"{finding['severity']} · {finding['content'][:5000]}")
         suggestion = finding.get("suggestion_code")
-        if (suggestion and line == finding.get("end_line") and changes[path][line] == finding.get("existing_code")
-                and "`" not in suggestion and "\n" not in suggestion and "\r" not in suggestion
-                and clean(suggestion) == suggestion and len(suggestion) < 1500):
+        if (
+            suggestion
+            and line == finding.get("end_line")
+            and changes[path][line] == finding.get("existing_code")
+            and "`" not in suggestion
+            and "\n" not in suggestion
+            and "\r" not in suggestion
+            and clean(suggestion) == suggestion
+            and len(suggestion) < 1500
+        ):
             body += "\n\n```suggestion\n" + suggestion + "\n```"
         comments.append({"path": path, "line": line, "side": "RIGHT", "body": body})
         finding["inline"] = True
@@ -79,9 +86,12 @@ def publish(api, pages, job, result, history, latest):
         return False
     link = None
     try:
-        info = api(pr + "/artifacts/ocr-review",
-                   {"body": report, "commit_oid": head, "type": "embedded_html"}, method="PUT")
-        link = f'{url}/artifacts/{int(info["number"])}'
+        info = api(
+            pr + "/artifacts/ocr-review",
+            {"body": report, "commit_oid": head, "type": "embedded_html"},
+            method="PUT",
+        )
+        link = f"{url}/artifacts/{int(info['number'])}"
     except HTTPError as e:
         if e.code not in (403, 404, 413, 422):
             raise
@@ -89,15 +99,24 @@ def publish(api, pages, job, result, history, latest):
         print("Artifact unavailable", repo, number, e.code)
     inline = False
     if rows:
-        marker = f'<!-- ocr-inline-v1 {head} -->'
-        inline = any(c["user"]["login"] == "example-owner" and (c.get("body") or "").startswith(marker)
-                     for c in pages(pr + "/reviews"))
+        marker = f"<!-- ocr-inline-v1 {head} -->"
+        inline = any(
+            c["user"]["login"] == "example-owner" and (c.get("body") or "").startswith(marker)
+            for c in pages(pr + "/reviews")
+        )
         if not inline:
             if latest() is None:
                 return False
             try:
-                api(pr + "/reviews", {"commit_id": head, "event": "COMMENT", "comments": rows,
-                                      "body": f"{marker}\nOpen Code Review · {len(rows)} new inline findings"})
+                api(
+                    pr + "/reviews",
+                    {
+                        "commit_id": head,
+                        "event": "COMMENT",
+                        "comments": rows,
+                        "body": f"{marker}\nOpen Code Review · {len(rows)} new inline findings",
+                    },
+                )
                 inline = True
             except HTTPError as e:
                 if e.code not in (403, 422):
@@ -109,10 +128,16 @@ def publish(api, pages, job, result, history, latest):
         return False
     body = summary(job["marker"], head, result, link, inline)
     prefix = f"<!-- ocr-v1 {repo} {number} "
-    previous = next((c for c in reversed(comments) if c["user"]["login"] == "example-owner"
-                     and c["body"].startswith(prefix)), None)
+    previous = next(
+        (
+            c
+            for c in reversed(comments)
+            if c["user"]["login"] == "example-owner" and c["body"].startswith(prefix)
+        ),
+        None,
+    )
     if previous:
-        api(f'{root}/issues/comments/{int(previous["id"])}', {"body": body}, method="PATCH")
+        api(f"{root}/issues/comments/{int(previous['id'])}", {"body": body}, method="PATCH")
     else:
         api(f"{root}/issues/{number}/comments", {"body": body})
     return link or url

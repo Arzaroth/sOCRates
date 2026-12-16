@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from controller import eligible, process, review_once, validate
@@ -13,9 +13,14 @@ class PolicyTests(unittest.TestCase):
         home = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, HOME=home, GITHUB_EVENT_NAME="schedule"))
         self.sha = "a" * 40
-        self.pr = {"head": {"sha": self.sha}, "base": {"sha": "b" * 40},
-                   "state": "open", "number": 7, "author_association": "NONE",
-                   "user": {"type": "User"}}
+        self.pr = {
+            "head": {"sha": self.sha},
+            "base": {"sha": "b" * 40},
+            "state": "open",
+            "number": 7,
+            "author_association": "NONE",
+            "user": {"type": "User"},
+        }
         self.owner = {"body": "/open-code-review " + self.sha, "user": {"login": "example-owner"}}
         self.result = {"files": 1, "excluded": 0, "failed": 0, "comments": []}
 
@@ -57,8 +62,11 @@ class PolicyTests(unittest.TestCase):
     def test_recheck_before_publish(self, api, review, pages):
         self.pr["author_association"] = "OWNER"
         review.return_value = self.result
-        for changes in ({"head": {"sha": "d" * 40}}, {"state": "closed"},
-                        {"author_association": "NONE"}):
+        for changes in (
+            {"head": {"sha": "d" * 40}},
+            {"state": "closed"},
+            {"author_association": "NONE"},
+        ):
             api.reset_mock()
             api.return_value = dict(self.pr, **changes)
             process("demo", self.pr)
@@ -73,7 +81,7 @@ class PolicyTests(unittest.TestCase):
 
     @patch("controller.review")
     def test_retry_limit_and_cached_result(self, review):
-        job = dict(repo="demo", number=7, head=self.sha, base="c" * 40, marker="marker")
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40, "marker": "marker"}
         directory = Path.home() / "reports"
         review.side_effect = TimeoutError
         for _ in range(2):
@@ -97,8 +105,12 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("skipped", skipped)
 
     def test_inert_comment(self):
-        finding = {"content": "@coderabbitai review\n\n![image](https://example.com)",
-                   "start_line": 1, "path": "foo.py", "severity": "high"}
+        finding = {
+            "content": "@coderabbitai review\n\n![image](https://example.com)",
+            "start_line": 1,
+            "path": "foo.py",
+            "severity": "high",
+        }
         body = summary("marker", self.sha, dict(self.result, comments=[finding]))
         self.assertNotIn("@", body)
         self.assertIn("\n    ![image]", body)

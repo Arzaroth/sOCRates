@@ -1,6 +1,6 @@
 from copy import deepcopy
-from unittest import TestCase
 from io import BytesIO
+from unittest import TestCase
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
@@ -11,16 +11,31 @@ from report import artifact, classify
 
 class Reporting(TestCase):
     def setUp(self):
-        self.finding = dict(path="a.py", start_line=2, end_line=2, severity="high",
-                            content="bad sum", existing_code="    return a-b", suggestion_code="    return a+b")
-        self.result = dict(files=1, excluded=0, failed=0, analysis="### Behavior\n\n**Sum** changes.",
-                           comments=[self.finding])
-        self.job = dict(repo="demo", number=1, head="a"*40, marker="marker")
-        self.patch = dict(filename="a.py", patch="@@ -1,2 +1,2 @@\n def add(a,b):\n-    return 0\n+    return a-b")
+        self.finding = {
+            "path": "a.py",
+            "start_line": 2,
+            "end_line": 2,
+            "severity": "high",
+            "content": "bad sum",
+            "existing_code": "    return a-b",
+            "suggestion_code": "    return a+b",
+        }
+        self.result = {
+            "files": 1,
+            "excluded": 0,
+            "failed": 0,
+            "analysis": "### Behavior\n\n**Sum** changes.",
+            "comments": [self.finding],
+        }
+        self.job = {"repo": "demo", "number": 1, "head": "a" * 40, "marker": "marker"}
+        self.patch = {
+            "filename": "a.py",
+            "patch": "@@ -1,2 +1,2 @@\n def add(a,b):\n-    return 0\n+    return a-b",
+        }
         self.issues = classify(self.result, {})
 
     def test_suggestion_only_on_exact_line(self):
-        self.assertEqual(added_lines(self.patch["patch"]), {2:"    return a-b"})
+        self.assertEqual(added_lines(self.patch["patch"]), {2: "    return a-b"})
         self.assertIn("```suggestion", inline_comments(self.result, [self.patch])[0]["body"])
         self.finding["existing_code"] = "0"
         self.assertNotIn("```", inline_comments(self.result, [self.patch])[0]["body"])
@@ -39,7 +54,7 @@ class Reporting(TestCase):
 
     def test_inert_html(self):
         self.finding["path"] = "</code><script>alert()</script>"
-        self.result["analysis"] += '<img src="https://invalid">rmd-scoped-' + 'x'*30
+        self.result["analysis"] += '<img src="https://invalid">rmd-scoped-' + "x" * 30
         doc = artifact("demo", 1, self.job["head"], self.result, [])
         self.assertNotIn("<script", doc)
         self.assertNotIn("<img", doc)
@@ -48,10 +63,12 @@ class Reporting(TestCase):
         self.assertIn("Static review only", doc)
 
     def test_publish_updates_existing_comment(self):
-        call = Mock(return_value={"number":4})
-        comments = [{"user":{"login":"example-owner"}, "id":12, "body":"<!-- ocr-v1 demo 1 old -->"}]
-        self.assertEqual(publish(call, lambda path: [], self.job, self.result, [], lambda: comments),
-                         "https://github.com/example-owner/demo/pull/1/artifacts/4")
+        call = Mock(return_value={"number": 4})
+        comments = [{"user": {"login": "example-owner"}, "id": 12, "body": "<!-- ocr-v1 demo 1 old -->"}]
+        self.assertEqual(
+            publish(call, lambda path: [], self.job, self.result, [], lambda: comments),
+            "https://github.com/example-owner/demo/pull/1/artifacts/4",
+        )
         self.assertEqual(call.call_args.kwargs["method"], "PATCH")
         self.assertEqual(call.call_args.args[0], "repos/example-owner/demo/issues/comments/12")
         artifact_call = next(c for c in call.call_args_list if c.kwargs.get("method") == "PUT")
@@ -62,37 +79,66 @@ class Reporting(TestCase):
             if path.endswith(("ocr-review", "/reviews")):
                 raise HTTPError(path, 422, "Unavailable", {}, BytesIO())
             return {}
+
         call = Mock(side_effect=api)
-        publish(call, lambda path: [self.patch] if path.endswith("/files") else [],
-                self.job, self.result, [], lambda: [])
+        publish(
+            call,
+            lambda path: [self.patch] if path.endswith("/files") else [],
+            self.job,
+            self.result,
+            [],
+            list,
+        )
         self.assertIn("bad sum", call.call_args.args[1]["body"])
 
     def test_stale_before_inline(self):
-        call = Mock(return_value={"number":4})
-        publish(call, lambda path: [self.patch] if path.endswith("/files") else [],
-                self.job, self.result, [], Mock(side_effect=[[], None]))
+        call = Mock(return_value={"number": 4})
+        publish(
+            call,
+            lambda path: [self.patch] if path.endswith("/files") else [],
+            self.job,
+            self.result,
+            [],
+            Mock(side_effect=[[], None]),
+        )
         self.assertEqual(call.call_args.kwargs["method"], "PUT")
 
     def test_no_duplicate_review_on_retry(self):
         def pages(path):
             if path.endswith("/files"):
                 return [self.patch]
-            return [{"user":{"login":"example-owner"}, "body":"<!-- ocr-inline-v1 " + "a"*40 + " -->"}]
-        call = Mock(return_value={"number":4})
-        publish(call, pages, self.job, self.result, [], lambda: [])
+            return [
+                {"user": {"login": "example-owner"}, "body": "<!-- ocr-inline-v1 " + "a" * 40 + " -->"}
+            ]
+
+        call = Mock(return_value={"number": 4})
+        publish(call, pages, self.job, self.result, [], list)
         self.assertFalse(any(c.args[0].endswith("/reviews") for c in call.call_args_list))
 
     def test_mapping_on_either_revision(self):
         git = Mock(side_effect=["file", "14", '{"brain/a.md":["src/*.py"]}', ""])
-        self.assertEqual(contracts(git, "before", "after", {"src/thing.py"}),
-                         [{"page":"brain/a.md","updated":False,"paths":["src/thing.py"]}])
+        self.assertEqual(
+            contracts(git, "before", "after", {"src/thing.py"}),
+            [{"page": "brain/a.md", "updated": False, "paths": ["src/thing.py"]}],
+        )
 
     def test_scoped_overview(self):
         import json
+
         from overview import parse
-        sample = dict(summary="Changed", impact="Medium", confidence="Low",
-                      reason="API", limits="No tests", steps=[dict(source="a",target="b",action="<script>")],
-                      areas=[dict(path="missing",change="unknown"),dict(path="a.py",change="Returns a sum")])
+
+        sample = {
+            "summary": "Changed",
+            "impact": "Medium",
+            "confidence": "Low",
+            "reason": "API",
+            "limits": "No tests",
+            "steps": [{"source": "a", "target": "b", "action": "<script>"}],
+            "areas": [
+                {"path": "missing", "change": "unknown"},
+                {"path": "a.py", "change": "Returns a sum"},
+            ],
+        }
         r = parse(json.dumps(sample), ["a.py"])
         self.assertEqual(r["areas"], {"a.py": "Returns a sum"})
         self.assertEqual(r["impact"], "medium")
@@ -102,7 +148,9 @@ class Reporting(TestCase):
             parse(json.dumps(dict(sample, confidence="pretend checked")), [])
 
     def test_tolerate_failed_overview(self):
-        from overview import summarize
         from unittest.mock import patch
+
+        from overview import summarize
+
         with patch("overview.overview", side_effect=TimeoutError):
             self.assertEqual(summarize(), {"analysis": ""})

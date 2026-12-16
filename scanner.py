@@ -1,9 +1,9 @@
 import os
-from pathlib import Path
 import socket
 import socketserver
 import sys
 import time
+from pathlib import Path
 
 SOCKET = "/dispatch/scan.sock"
 
@@ -19,6 +19,7 @@ def trigger():
 
 def scan(manual):
     import controller
+
     os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch" if manual else "schedule"
     try:
         controller.main()

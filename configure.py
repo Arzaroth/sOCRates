@@ -1,12 +1,12 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import sys
 import time
 import uuid
+from pathlib import Path
 
 
 def digest(data):
@@ -35,8 +35,15 @@ def configure(expected=None):
     account = "codex/" + expected
     rules = {
         "groups": [{"name": "ci", "accounts": [account]}],
-        "policies": [{"name": "ocr", "accounts": [], "groups": ["ci"],
-                      "useAuto": False, "requireQuota": False}],
+        "policies": [
+            {
+                "name": "ocr",
+                "accounts": [],
+                "groups": ["ci"],
+                "useAuto": False,
+                "requireQuota": False,
+            }
+        ],
         "projects": [],
         "aliases": [{"name": "ocr", "policy": "ocr", "models": ["codex/example-primary"]}],
         "unmatched": "deny",
@@ -46,18 +53,37 @@ def configure(expected=None):
     (store / ".routing").mkdir(exist_ok=True)
     write(store / ".routing/rules.json", {"version": version, "routing": rules})
     (store / ".routing-enabled").touch()
-    write(store / ".proxy.json", {
-        "enabled": True, "port": 8317, "lan": False, "keys": [],
-        "scopedKeys": [{"id": str(uuid.uuid4()), "name": "ocr", "key": key,
-                        "created": time.time_ns() // 1_000_000,
-                        "scope": {"policy": "ocr", "alias": "ocr"}}],
-    })
-    write(Path("private/config.json"), {
-        "provider": "openai-responses",
-        "providers": {"openai-responses": {
-            "url": "http://127.0.0.1:8317/v1", "api_key": key, "model": "ocr",
-        }},
-    })
+    write(
+        store / ".proxy.json",
+        {
+            "enabled": True,
+            "port": 8317,
+            "lan": False,
+            "keys": [],
+            "scopedKeys": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "name": "ocr",
+                    "key": key,
+                    "created": time.time_ns() // 1_000_000,
+                    "scope": {"policy": "ocr", "alias": "ocr"},
+                }
+            ],
+        },
+    )
+    write(
+        Path("private/config.json"),
+        {
+            "provider": "openai-responses",
+            "providers": {
+                "openai-responses": {
+                    "url": "http://127.0.0.1:8317/v1",
+                    "api_key": key,
+                    "model": "ocr",
+                }
+            },
+        },
+    )
 
 
 if __name__ == "__main__":
