@@ -18,7 +18,7 @@ New findings on added lines get a single COMMENT review with up to 20 threads. S
 
 The `OCR / review` status describes successful publication or a review error. It is advisory. Read the finding count, exclusions and verification section before making a merge decision. CI results are a snapshot. Brain checks compare mapped paths on the base and head and flag pages for review.
 
-OCR runs on Git objects. A separate Codex call receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
+OCR runs on Git objects with a 360,000 token budget per attempt. It checks the budget between model rounds. Incomplete runs log the exit code, token count and coverage counts without printing source snippets or model output. A separate Codex call receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
 
 ## Boundaries
 
