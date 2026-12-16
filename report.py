@@ -55,6 +55,8 @@ def summary(marker, head, r, link=None, inline=True):
         findings = r["comments"]
         new = sum(f.get("state") == "New" for f in findings)
         lines.append(f'{new} new · {len(findings)-new} recurring · {len(r.get("absent", []))} no longer reported')
+        if r.get("impact"):
+            lines.append(f'**{r["impact"].capitalize()} impact** · {r["confidence"]} confidence in assessment')
         if r.get("analysis"):
             lines.append(block(r["analysis"].split("\n\n")[0][:550]))
         else:
@@ -111,6 +113,8 @@ def tour(r):
             label = "Reviewed" if f["will_review"] else f.get("exclude_reason") or "Excluded"
             yield (f'<p><code>{html(f["path"])}</code> · {html(f["status"])} '
                    f'<b class="good">+{int(f.get("insertions",0))}</b> / −{int(f.get("deletions",0))} · {html(label)}</p>')
+            if f["path"] in r.get("areas", {}):
+                yield f'<p>{html(r["areas"][f["path"]])}</p>'
         yield "</details>"
 
 
@@ -144,6 +148,13 @@ tr:first-child{font-weight:bold}.edge{display:grid;grid-template-columns:1fr 30p
         f'{r.get("files",0)} files reviewed · {r["excluded"]} excluded · {len(comments)} findings</header>']
     if not skipped:
         output.append(f'<section>{prose(analysis[:24000])}</section>')
+    if r.get("impact"):
+        output.append(f'<p><b>{html(r["impact"].capitalize())} impact</b> · {html(r["reason"])}</p>')
+        output.append(f'<p><b>{html(r["confidence"].capitalize())} confidence in assessment</b> · {html(r["limits"])}</p>')
+    if r.get("steps"):
+        output.append('<h2>How the change works</h2><p class="meta">Inferred from the diff. Expand a step for details.</p>')
+        for i, (src, dst, action) in enumerate(r["steps"], 1):
+            output.append(f'<details><summary>{i}. {html(src)} → {html(dst)}</summary><p>{html(action)}</p></details>')
     output.append("<h2>Findings</h2>")
     for f in comments:
         output.append(f'<article><b>{html(f["severity"]).upper()} · {html(f["state"])}</b> '
@@ -171,7 +182,8 @@ tr:first-child{font-weight:bold}.edge{display:grid;grid-template-columns:1fr 30p
                 output.append(f'<div class="edge"><code>{html(src)}</code><b>→</b><code>{html(dst)}</code></div>')
             output.append("</details>")
     output.append("<h2>Verification</h2><p>Static review only. OCR did not execute PR code or tests.</p>")
-    output.append('<p>Analysis coverage · ' + ("Complete" if r.get("analysis") else "Unavailable") + "</p>")
+    if r.get("analysis"):
+        output.append(f'<p>Overview based on excerpts from {int(r.get("sampled", 0))} reviewed files and OCR findings.</p>')
     for check in r.get("checks", []):
         output.append(f'<p>{html(check["name"])} · <b>{html(check["state"])}</b></p>')
     if not r.get("checks"):

@@ -49,6 +49,7 @@ services:
       - /tmp:size=1536m,nosuid,nodev,noexec,mode=1777
     volumes:
       - ./policy.py:/opt/ocr/policy.py:ro
+      - ./overview.py:/opt/ocr/overview.py:ro
       - ./evidence.py:/opt/ocr/evidence.py:ro
       - ./worker.py:/opt/ocr/worker.py:ro
       - ./bin/ocr:/usr/local/bin/ocr:ro

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from policy import REPOS
 from evidence import evidence
+from overview import summarize
 
 
 def review(job, home):
@@ -54,22 +55,19 @@ def review(job, home):
     if not preview["reviewable_count"]:
         return {**facts, "skipped": True, "comments": [], "files": 0, "failed": 0, "excluded": preview["excluded_count"]}
     run = subprocess.run(
-        command + ["--analysis", "--analysis-max-tokens-budget", "60000",
-                   "--effort", "low", "--concurrency", "1",
+        command + ["--effort", "low", "--concurrency", "1",
          "--timeout", "8", "--max-tokens-budget", "180000"],
-        cwd=repo, env=env, timeout=780, capture_output=True,
+        cwd=repo, env=env, timeout=540, check=False, capture_output=True,
     )
     result = json.loads(run.stdout)
-    if run.returncode or result.get("review_status", result.get("status")) != "complete":
+    if run.returncode or result.get("status") != "complete" or result["manifest"]["terminal_state"] != "complete":
         raise RuntimeError("Review did not complete")
     coverage = result["manifest"]["coverage"]
     if len(coverage["completed"]) + len(coverage["reused"]) != len(coverage["selected"]):
         raise RuntimeError("Review had incomplete coverage")
-    meta = result.get("analysis_meta") or {}
-    complete = (meta.get("execution_status") == "completed" and meta.get("submission_accepted")
-                and meta.get("declared_completion") == "complete")
-    return {**facts, "analysis": result.get("analysis", "") if complete else "",
-            "comments": result.get("comments") or [], "files": result["summary"]["files_reviewed"],
+    comments = result.get("comments") or []
+    overview = summarize(git, base, head, facts["changes"], comments)
+    return {**facts, **overview, "comments": comments, "files": result["summary"]["files_reviewed"],
             "excluded": len(coverage.get("excluded") or []), "failed": len(coverage.get("failed") or [])}
 
 
