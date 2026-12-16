@@ -1,0 +1,7 @@
+[Unit]
+Requires=remuda-serve.service
+After=remuda-serve.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8317
+NoNewPrivileges=yes

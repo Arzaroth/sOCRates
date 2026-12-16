@@ -1,0 +1,39 @@
+name: ocr-runner
+x-isolated: &isolated
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  pids_limit: 256
+  cpus: 2
+  mem_limit: 2g
+
+services:
+  runner:
+    <<: *isolated
+    image: ghcr.io/actions/actions-runner@sha256:759a1d94a15b05941aba5196974ff43fe15b4cbba29b694b35cbc32a1166b232
+    entrypoint: ["/home/runner/run.sh"]
+    volumes:
+      - runner:/home/runner
+      - ./controller.py:/opt/ocr/controller.py:ro
+    networks: [control, github]
+  worker:
+    <<: *isolated
+    build: .
+    read_only: true
+    tmpfs:
+      - /tmp:size=1536m,nosuid,nodev,noexec,mode=1777
+    volumes:
+      - ./worker.py:/opt/ocr/worker.py:ro
+      - ./bin/ocr:/usr/local/bin/ocr:ro
+      - ./private:/run/ocr:ro
+    networks: [control, public]
+
+networks:
+  control:
+    internal: true
+  github: {}
+  public: {}
+
+volumes:
+  runner: {}

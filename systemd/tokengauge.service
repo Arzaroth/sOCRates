@@ -1,0 +1,13 @@
+[Unit]
+Description=TokenGauge fleet sync
+
+[Service]
+ExecStart=%h/.local/bin/tokengauge --daemon
+UMask=0077
+Restart=always
+RestartSec=15
+NoNewPrivileges=yes
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

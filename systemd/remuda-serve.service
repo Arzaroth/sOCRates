@@ -1,0 +1,16 @@
+[Unit]
+Description=Remuda loopback proxy
+After=tokengauge.service
+
+[Service]
+ExecStart=%h/.local/bin/remuda serve --no-browser
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+StandardOutput=null
+StandardError=null
+UMask=0077
+NoNewPrivileges=yes
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
