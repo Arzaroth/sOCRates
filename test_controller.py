@@ -114,3 +114,42 @@ class PolicyTests(unittest.TestCase):
         body = summary("marker", self.sha, dict(self.result, comments=[finding]))
         self.assertNotIn("@", body)
         self.assertIn("\n    ![image]", body)
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_baseline_verdict_is_separate_from_publication(self, api, review, pages):
+        from policy import BASELINE
+
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        path = ".repo/scan"
+        changed = dict(BASELINE)
+        changed[path] = changed[path].replace("100755", "100644")
+        for entries, expected in ((BASELINE, "success"), (changed, "failure"), ({}, "failure")):
+            api.reset_mock()
+            review.return_value = dict(self.result, baseline=entries)
+            process("sample", self.pr)
+            statuses = {
+                c.args[1]["context"]: c.args[1]["state"]
+                for c in api.call_args_list
+                if c.args[0] == "repos/example-owner/sample/statuses/" + self.sha
+            }
+            self.assertEqual(statuses, {"OCR / baseline": expected, "OCR / review": "success"})
+
+    def test_independent_pins_reject_missing_and_modified_files(self):
+        from policy import BASELINE, baseline_entries, baseline_status
+
+        def git(*args):
+            self.assertEqual(args, ("ls-tree", self.sha, "--", *BASELINE))
+            return "\n".join(f"{value}\t{path}" for path, value in BASELINE.items())
+
+        entries = baseline_entries(git, self.sha)
+        self.assertEqual(baseline_status(entries)[0], "success")
+        for path in BASELINE:
+            changed = dict(entries)
+            del changed[path]
+            self.assertEqual(baseline_status(changed)[0], "failure")
+            changed[path] = "100644 blob " + "f" * 40
+            self.assertEqual(baseline_status(changed)[0], "failure")
+            self.assertIn(path, baseline_status(changed)[1])
