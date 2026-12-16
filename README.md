@@ -1,6 +1,6 @@
 # Private Open Code Review runner
 
-The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, including drafts, for the six configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, including drafts, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -24,7 +24,7 @@ OCR runs on Git objects. A separate Codex call receives bounded excerpts from up
 
 Keep deployment workflows and runners in a separate private repository.
 
-Only the publisher mounts `publisher/token`, a fine-grained GitHub token for the six repos with pull requests and commit statuses read/write plus mandatory metadata. The deployed token expires on 15 March 2027 at 23:00 UTC. Replace the file privately and recreate the publisher container before expiry. The runner and worker have no publisher credentials.
+Only the publisher mounts `publisher/token`, a fine-grained GitHub token for all enrolled repos with pull requests and commit statuses read/write plus mandatory metadata. The deployed token expires on 15 March 2027 at 23:00 UTC. Replace the file privately and recreate the publisher container before expiry. The runner and worker have no publisher credentials.
 
 The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
 
