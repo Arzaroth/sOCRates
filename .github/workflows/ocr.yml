@@ -1,0 +1,26 @@
+name: Open Code Review
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      smoke:
+        type: boolean
+        description: Review a synthetic change without publishing
+        default: false
+permissions: {}
+concurrency:
+  group: ocr
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.event.repository.private && vars.DISPATCH_RUNNER && github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.DISPATCH_RUNNER }}
+    timeout-minutes: 45
+    steps:
+      - if: inputs.smoke
+        run: python3 -B /opt/ocr/controller.py smoke
+      - if: '!inputs.smoke'
+        env:
+          OCR_GITHUB_TOKEN: ${{ secrets.OCR_GITHUB_TOKEN }}
+        run: python3 -B /opt/ocr/controller.py
