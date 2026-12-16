@@ -36,7 +36,7 @@ protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
 The current pins come from Arzaroth/skills commit
-`a4c4d7a26c25459afcb8f7e2208286a919adae80`. For an intentional upgrade,
+`173ecb3c17f5e7ec3e8ccfd6ea68017d923c6c88`. For an intentional upgrade,
 review the template diff and tests in that repository first. From its
 `skills/new-repo/assets/baseline` directory use the following command on the
 reviewed revision, then update and deploy the private pins before publishing
