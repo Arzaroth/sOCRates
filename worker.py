@@ -1,0 +1,97 @@
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from policy import REPOS
+
+
+def review(job, home):
+    repo = home / "repo"
+    repo.mkdir()
+    config = home / ".opencodereview"
+    config.mkdir()
+    shutil.copyfile("/run/ocr/config.json", config / "config.json")
+    env = dict(PATH="/usr/local/bin:/usr/bin:/bin", HOME=str(home), LC_ALL="C.UTF-8",
+               GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="https")
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True,
+                              check=True, timeout=100, text=True).stdout.strip()
+
+    git("init", "--quiet", "--template=")
+    if job == {"smoke": True}:
+        for i, expr in enumerate(("a + b", "a - b")):
+            (repo / "maths.py").write_text(f'def add(a, b):\n    """Return the sum."""\n    return {expr}\n')
+            git("add", "maths.py")
+            git("-c", "user.name=OCR", "-c", "user.email=ocr@example.invalid",
+                "commit", "-qm", "test fixture")
+            if not i:
+                base = git("rev-parse", "HEAD")
+        head = git("rev-parse", "HEAD")
+        (repo / "maths.py").unlink()
+    else:
+        name, base, head = job["repo"], job["base"], job["head"]
+        if name not in REPOS or not all(re.fullmatch("[0-9a-f]{40}", s) for s in (base, head)):
+            raise ValueError("Invalid input")
+        git("fetch", "--no-tags", "--no-recurse-submodules", "--filter=blob:none",
+            f"https://github.com/example-owner/{name}.git", base, head)
+        git("remote", "add", "origin", f"https://github.com/example-owner/{name}.git")
+        git("config", "remote.origin.promisor", "true")
+        git("config", "remote.origin.partialclonefilter", "blob:none")
+        git("update-ref", "HEAD", head)
+        git("merge-base", base, head)
+
+    command = ["ocr", "review", "--from", base, "--to", head, "--format", "json", "--audience", "agent"]
+    preview = json.loads(subprocess.run(command + ["--preview"], cwd=repo, env=env,
+                                        timeout=120, capture_output=True, check=True).stdout)
+    if not preview["reviewable_count"]:
+        return {"skipped": True, "excluded": preview["excluded_count"]}
+    run = subprocess.run(
+        command + ["--effort", "low", "--concurrency", "1",
+         "--timeout", "8", "--max-tokens-budget", "180000"],
+        cwd=repo, env=env, timeout=540, capture_output=True,
+    )
+    result = json.loads(run.stdout)
+    if run.returncode or result.get("status") != "complete" or result["manifest"]["terminal_state"] != "complete":
+        raise RuntimeError("Review did not complete")
+    coverage = result["manifest"]["coverage"]
+    if len(coverage["completed"]) + len(coverage["reused"]) != len(coverage["selected"]):
+        raise RuntimeError("Review had incomplete coverage")
+    return {"comments": result.get("comments") or [], "files": result["summary"]["files_reviewed"],
+            "excluded": len(coverage.get("excluded") or []), "failed": len(coverage.get("failed") or [])}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        try:
+            size = int(self.headers["Content-Length"])
+            if self.path != "/review" or not 1 <= size <= 512:
+                raise ValueError("Invalid request")
+            job = json.loads(self.rfile.read(size))
+            with tempfile.TemporaryDirectory() as home:
+                response = json.dumps(review(job, Path(home))).encode()
+        except Exception as error:
+            print("Review failed", type(error).__name__, flush=True)
+            self.send_error(502, "Review failed")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    proxy = subprocess.Popen(["socat", "TCP-LISTEN:8317,bind=127.0.0.1,reuseaddr,fork",
+                              "UNIX-CONNECT:/run/ocr/remuda.sock"])
+    server = HTTPServer(("0.0.0.0", 8080), Handler)
+    server.timeout = 5
+    while proxy.poll() is None:
+        server.handle_request()
+    raise SystemExit(1)

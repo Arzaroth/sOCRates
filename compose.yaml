@@ -14,6 +14,7 @@ services:
     image: ghcr.io/actions/actions-runner@sha256:759a1d94a15b05941aba5196974ff43fe15b4cbba29b694b35cbc32a1166b232
     entrypoint: ["/home/runner/run.sh"]
     volumes:
+      - ./policy.py:/opt/ocr/policy.py:ro
       - runner:/home/runner
       - ./controller.py:/opt/ocr/controller.py:ro
     networks: [control, github]
@@ -24,6 +25,7 @@ services:
     tmpfs:
       - /tmp:size=1536m,nosuid,nodev,noexec,mode=1777
     volumes:
+      - ./policy.py:/opt/ocr/policy.py:ro
       - ./worker.py:/opt/ocr/worker.py:ro
       - ./bin/ocr:/usr/local/bin/ocr:ro
       - ./private:/run/ocr:ro
