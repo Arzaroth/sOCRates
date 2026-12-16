@@ -11,6 +11,36 @@ from evidence import evidence
 from overview import summarize
 from policy import REPOS
 
+TOKEN_BUDGET = 360000
+
+
+def completed_review(run):
+    result = json.loads(run.stdout)
+    manifest = result.get("manifest") or {}
+    coverage = manifest.get("coverage") or {}
+    tokens = (result.get("summary") or {}).get("total_tokens", 0)
+    if type(tokens) is not int:
+        tokens = 0
+    selected = len(coverage.get("selected") or [])
+    done = len(coverage.get("completed") or []) + len(coverage.get("reused") or [])
+    failed = len(coverage.get("failed") or [])
+    if (
+        run.returncode
+        or result.get("status") != "complete"
+        or manifest.get("terminal_state") != "complete"
+        or not selected
+        or done != selected
+        or failed
+    ):
+        reason = "budget" if tokens >= TOKEN_BUDGET else "incomplete"
+        print(
+            f"OCR {reason} exit={run.returncode} tokens={tokens} "
+            f"selected={selected} done={done} failed={failed}",
+            flush=True,
+        )
+        raise RuntimeError("Review did not complete")
+    return result, coverage
+
 
 def review(job, home):
     repo = home / "repo"
@@ -114,7 +144,7 @@ def review(job, home):
             "--timeout",
             "8",
             "--max-tokens-budget",
-            "180000",
+            str(TOKEN_BUDGET),
         ],
         cwd=repo,
         env=env,
@@ -122,16 +152,7 @@ def review(job, home):
         check=False,
         capture_output=True,
     )
-    result = json.loads(run.stdout)
-    if (
-        run.returncode
-        or result.get("status") != "complete"
-        or result["manifest"]["terminal_state"] != "complete"
-    ):
-        raise RuntimeError("Review did not complete")
-    coverage = result["manifest"]["coverage"]
-    if len(coverage["completed"]) + len(coverage["reused"]) != len(coverage["selected"]):
-        raise RuntimeError("Review had incomplete coverage")
+    result, coverage = completed_review(run)
     comments = result.get("comments") or []
     overview = summarize(git, base, head, facts["changes"], comments)
     return {
