@@ -2,7 +2,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+import sys
 import time
 import uuid
 
@@ -16,13 +18,21 @@ def write(path, value):
         json.dump(value, f)
 
 
-def configure():
+def configure(expected=None):
     os.umask(0o077)
     store = Path.home() / ".local/share/remuda/credentials"
-    meta = json.loads((store / "codex/primary.meta.json").read_bytes())
-    if meta["credsDigest"] != digest((store / "codex/primary.json").read_bytes()):
-        raise RuntimeError("Account metadata is stale")
-    account = "codex/" + digest(meta["accountId"].encode())
+    meta_path = store / "codex/primary.meta.json"
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_bytes())
+        if meta["credsDigest"] != digest((store / "codex/primary.json").read_bytes()):
+            raise RuntimeError("Account metadata is stale")
+        current = digest(meta["accountId"].encode())
+        if expected and expected != current:
+            raise RuntimeError("Unexpected account")
+        expected = current
+    if not expected or not re.fullmatch("[a-f0-9]{64}", expected):
+        raise RuntimeError("Supply the expected Codex account digest or sign in first")
+    account = "codex/" + expected
     rules = {
         "groups": [{"name": "ci", "accounts": [account]}],
         "policies": [{"name": "ocr", "accounts": [], "groups": ["ci"],
@@ -51,4 +61,4 @@ def configure():
 
 
 if __name__ == "__main__":
-    configure()
+    configure(sys.stdin.readline().strip() if sys.argv[1:] == ["--from-stdin"] else None)
