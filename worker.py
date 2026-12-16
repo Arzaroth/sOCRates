@@ -11,7 +11,7 @@ from evidence import evidence
 from overview import summarize
 from policy import REPOS, baseline_entries
 
-TOKEN_BUDGET = 360000
+TOKEN_BUDGET = 540000
 
 
 def completed_review(run):
