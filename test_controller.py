@@ -27,6 +27,7 @@ class PolicyTests(unittest.TestCase):
             self.assertTrue(self.allowed())
         self.pr["user"]["type"] = "Bot"
         self.assertFalse(self.allowed())
+        self.assertTrue(self.allowed(self.owner))
 
     def test_commit_approval(self):
         for role in ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER"]:
