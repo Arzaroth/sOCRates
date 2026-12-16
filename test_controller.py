@@ -1,11 +1,16 @@
+import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from controller import eligible, format_report, process
+from controller import eligible, format_report, process, review_once
 
 
 class PolicyTests(unittest.TestCase):
     def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, HOME=home, GITHUB_EVENT_NAME="schedule"))
         self.sha = "a" * 40
         self.pr = {"head": {"sha": self.sha}, "base": {"sha": "b" * 40},
                    "state": "open", "number": 7, "author_association": "NONE",
@@ -62,6 +67,25 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(api.call_count, 2)
         self.assertEqual(api.call_args.args[0], "repos/example-owner/demo/issues/7/comments")
         self.assertIn(self.sha, api.call_args.args[1]["body"])
+
+    @patch("controller.review")
+    def test_retry_limit_and_cached_result(self, review):
+        job = dict(repo="demo", number=7, head=self.sha, base="c" * 40, marker="marker")
+        directory = Path.home() / "reports"
+        review.side_effect = TimeoutError
+        for _ in range(2):
+            with self.assertRaises(TimeoutError):
+                review_once(job, directory)
+        self.assertIsNone(review_once(job, directory))
+        self.assertEqual(review.call_count, 2)
+        review.side_effect = None
+        review.return_value = self.result
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
+            body = review_once(job, directory)
+        self.assertEqual(review_once(job, directory), body)
+        self.assertEqual(review.call_count, 3)
+        review_once(dict(job, head="b" * 40), directory)
+        self.assertEqual(review.call_count, 4)
 
     def test_incomplete(self):
         with self.assertRaises(ValueError):
