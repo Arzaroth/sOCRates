@@ -1,6 +1,6 @@
 # Private Open Code Review runner
 
-The private Actions workflow requests a scan every five minutes. GitHub may delay scheduled jobs. Each scan reads the open PRs, including drafts, for the six configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, including drafts, for the six configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -10,13 +10,23 @@ Owners, members and collaborators are eligible automatically. For everyone else,
 
 A new head needs a new approval. The controller checks again just before publishing one advisory PR comment under the configured owner account. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. After two failed model attempts for a head, dispatch a normal scan manually to retry.
 
+## Reading a review
+
+The publisher updates one PR summary and one `ocr-review` HTML artifact associated with the reviewed commit. Enable Pull Request Artifacts in GitHub Feature Preview to see it. Reviewers without the preview can use the summary and inline discussions. A GitHub rejection of the artifact or inline locations falls back to the comment.
+
+New findings on added lines get a single COMMENT review with up to 20 threads. Suggestions require an exact single-line match. No fix is applied. Recurrence uses path, category and affected code or text. The last 30 review summaries are kept locally. A missing finding is marked as no longer reported. Confirm any fix against the code and tests before resolving it.
+
+The `OCR / review` status describes successful publication or a review error. It is advisory. Read the finding count, exclusions and verification section before making a merge decision. CI results are a snapshot. Brain checks compare mapped paths on the base and head and flag pages for review.
+
+OCR runs on Git objects. A separate Codex call receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
+
 ## Boundaries
 
 Keep deployment workflows and runners in a separate private repository.
 
-The controller receives the fine-grained `OCR_GITHUB_TOKEN` Actions secret. Limit it to pull request read/write and metadata for the six repos. Replace it in Actions before expiry. The initial token expires on 15 March 2027 at 23:00 UTC.
+Only the publisher mounts `publisher/token`, a fine-grained GitHub token for the six repos with pull requests and commit statuses read/write plus mandatory metadata. The deployed token expires on 15 March 2027 at 23:00 UTC. Replace the file privately and recreate the publisher container before expiry. The runner and worker have no publisher credentials.
 
-The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. Neither container mounts the Docker socket. No container ports are published.
+The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
 
 The worker uses a private socket to reach the host's loopback Remuda listener. Its key permits only the `ocr` alias, bound to the configured provider profile and model. Claude is a separate CLI login. The host TokenGauge daemon reads Remuda's request log from the default store and synchronizes usage with the fleet.
 
@@ -27,7 +37,7 @@ Run the following on the host as the service user.
 ```sh
 cd ~/ocr-runner
 docker compose ps
-docker compose logs --tail 20 worker
+docker compose logs --tail 20 publisher worker
 systemctl --user is-active tokengauge.service remuda-serve.service remuda-refresh.timer ocr-proxy.socket
 remuda doctor
 tokengauge --sync-status
@@ -39,8 +49,8 @@ Use a host with compatible binaries and persistent user services.
 
 ## Updating
 
-Run `python3 -m unittest` and `actionlint` with the custom runner label configured. A Git push updates the workflow only. Deploy the reviewed Python files, Dockerfile, .dockerignore and compose.yaml to the private host directory `~/ocr-runner`. Keep `bin/ocr` executable. Install changed user units from `systemd/` into `~/.config/systemd/user/` and reload the user manager. When the runner is idle, run `docker compose up -d --build --force-recreate` and verify a scan. Keep the runner volume, which holds the runner registration.
+Run `python3 -m unittest` and `actionlint` with the custom runner label configured. A Git push updates the workflow only. Deploy the reviewed Python files, Dockerfile, .dockerignore and compose.yaml to the private host directory `~/ocr-runner`. Keep `bin/ocr` executable. Keep the host directory, `state` and `publisher` private (0700), `publisher/token` readable only by the owner (0600), and `dispatch` searchable by the separate runner user (0711). Install changed user units from `systemd/` into `~/.config/systemd/user/` and reload the user manager. When the runner is idle, run `docker compose up -d --build --force-recreate` and verify a scan. Keep the runner volume, which holds the runner registration.
 
 Keep registration and credentials on the deployment host.
 
-To pause scans, disable the workflow in Actions. To stop access to the model immediately, stop the worker and revoke its scoped key in Remuda.
+To pause scans, stop the publisher container. Disabling the Actions workflow only disables manual dispatch. To stop access to the model immediately, stop the worker and revoke its scoped key in Remuda.
