@@ -2,9 +2,9 @@ REPOS = ("example-service", "example-library", "example-tests", "demo", "example
 
 BASELINE = {
     ".github/workflows/baseline.yml": "100644 blob ca85ca15db0cfa10a0369fdcb343d9dc131b310f",
-    ".repo/brain.py": "100644 blob 10816b96928a9d0ffd4feaf1bac008f9de20acfb",
+    ".repo/brain.py": "100644 blob baaba038164c62d3c1f99f4f46203a6674883ae1",
     ".repo/scan": "100755 blob 5af751824a58c62ddb486e78b3358c345d59940a",
-    ".repo/security.py": "100644 blob f3627d12bcc04c316631888de2e5c80a186449ee",
+    ".repo/security.py": "100644 blob b519f022ae299b10f67a43005b33ac4742b0c5d7",
     ".repo/semgrep.yml": "100644 blob 8d31d0b46568f6d511b7dbe2f98025c069e356a7",
 }
 
