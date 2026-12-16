@@ -8,6 +8,7 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from policy import REPOS
+from evidence import evidence
 
 
 def review(job, home):
@@ -44,25 +45,31 @@ def review(job, home):
         git("config", "remote.origin.promisor", "true")
         git("config", "remote.origin.partialclonefilter", "blob:none")
         git("update-ref", "HEAD", head)
-        git("merge-base", base, head)
+        base = git("merge-base", base, head)
 
     command = ["ocr", "review", "--from", base, "--to", head, "--format", "json", "--audience", "agent"]
     preview = json.loads(subprocess.run(command + ["--preview"], cwd=repo, env=env,
                                         timeout=120, capture_output=True, check=True).stdout)
+    facts = evidence(git, base, head, preview)
     if not preview["reviewable_count"]:
-        return {"skipped": True, "excluded": preview["excluded_count"]}
+        return {**facts, "skipped": True, "comments": [], "files": 0, "failed": 0, "excluded": preview["excluded_count"]}
     run = subprocess.run(
-        command + ["--effort", "low", "--concurrency", "1",
+        command + ["--analysis", "--analysis-max-tokens-budget", "60000",
+                   "--effort", "low", "--concurrency", "1",
          "--timeout", "8", "--max-tokens-budget", "180000"],
-        cwd=repo, env=env, timeout=540, capture_output=True,
+        cwd=repo, env=env, timeout=780, capture_output=True,
     )
     result = json.loads(run.stdout)
-    if run.returncode or result.get("status") != "complete" or result["manifest"]["terminal_state"] != "complete":
+    if run.returncode or result.get("review_status", result.get("status")) != "complete":
         raise RuntimeError("Review did not complete")
     coverage = result["manifest"]["coverage"]
     if len(coverage["completed"]) + len(coverage["reused"]) != len(coverage["selected"]):
         raise RuntimeError("Review had incomplete coverage")
-    return {"comments": result.get("comments") or [], "files": result["summary"]["files_reviewed"],
+    meta = result.get("analysis_meta") or {}
+    complete = (meta.get("execution_status") == "completed" and meta.get("submission_accepted")
+                and meta.get("declared_completion") == "complete")
+    return {**facts, "analysis": result.get("analysis", "") if complete else "",
+            "comments": result.get("comments") or [], "files": result["summary"]["files_reviewed"],
             "excluded": len(coverage.get("excluded") or []), "failed": len(coverage.get("failed") or [])}
 
 
