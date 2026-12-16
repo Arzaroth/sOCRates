@@ -61,8 +61,8 @@ def checks(api, root, head):
     return results
 
 
-def status(api, root, head, state, description, link=None):
-    data = {"state": state, "context": "OCR / review", "description": description[:140]}
+def status(api, root, head, state, description, link=None, *, context="OCR / review"):
+    data = {"state": state, "context": context, "description": description[:140]}
     if link:
         data["target_url"] = link
     try:

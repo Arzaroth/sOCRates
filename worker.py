@@ -9,7 +9,7 @@ from pathlib import Path
 
 from evidence import evidence
 from overview import summarize
-from policy import REPOS
+from policy import REPOS, baseline_entries
 
 TOKEN_BUDGET = 360000
 
@@ -125,6 +125,7 @@ def review(job, home):
         ).stdout
     )
     facts = evidence(git, base, head, preview)
+    facts["baseline"] = baseline_entries(git, head)
     if not preview["reviewable_count"]:
         return {
             **facts,

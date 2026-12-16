@@ -6,7 +6,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from policy import REPOS
+from policy import REPOS, baseline_status
 from publish import publish, status
 from report import classify, verdict
 
@@ -131,6 +131,8 @@ def process(repo, pr):
             return
         if latest() is None:
             return
+        state_name, description = baseline_status(result.get("baseline", {}))
+        status(api, root, head, state_name, description, context="OCR / baseline")
         issues = classify(result, previous)
         history = previous.get("history", [])[-29:] + [
             {"head": head, "count": len(issues), "verdict": verdict(result)}
