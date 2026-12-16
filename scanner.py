@@ -14,7 +14,7 @@ def trigger():
         client.connect(SOCKET)
         if client.recv(64) != b"ok":
             raise SystemExit("Scan failed. Check publisher logs.")
-        print("Checked all six repositories.")
+        print("Repository scan complete.")
 
 
 def scan(manual):

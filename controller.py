@@ -179,7 +179,7 @@ def main():
             failed = True
     if failed:
         raise SystemExit(1)
-    print("Checked all six repositories.")
+    print("Checked repositories", ", ".join(REPOS))
 
 
 if __name__ == "__main__":
