@@ -35,8 +35,8 @@ It verifies the five files only. It does not execute scans or configure branch
 protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
-The initial pins come from Arzaroth/skills commit
-`9b40deed019584fc7417346e594d8514add8f808`. For an intentional upgrade,
+The current pins come from Arzaroth/skills commit
+`80d382df2f6dca14655277b274056b83cfd76c65`. For an intentional upgrade,
 review the template diff and tests in that repository first. From its
 `skills/new-repo/assets/baseline` directory use the following command on the
 reviewed revision, then update and deploy the private pins before publishing
