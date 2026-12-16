@@ -2,7 +2,7 @@
 
 The private Actions workflow requests a scan every five minutes. GitHub may delay scheduled jobs. Each scan reads the open PRs, including drafts, for the six configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
-Owners, members and collaborators are eligible automatically. Bots are ignored. For another human author, post a standalone PR comment as the owner or a maintainer with write access.
+Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
 ```text
 /open-code-review <full 40-character head SHA>
