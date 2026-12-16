@@ -1,5 +1,6 @@
 from copy import deepcopy
 from unittest import TestCase
+from io import BytesIO
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
@@ -59,7 +60,7 @@ class Reporting(TestCase):
     def test_recover_from_unavailable_features(self):
         def api(path, *args, **kwargs):
             if path.endswith(("ocr-review", "/reviews")):
-                raise HTTPError(path, 422, "Unavailable", {}, None)
+                raise HTTPError(path, 422, "Unavailable", {}, BytesIO())
             return {}
         call = Mock(side_effect=api)
         publish(call, lambda path: [self.patch] if path.endswith("/files") else [],
@@ -85,3 +86,23 @@ class Reporting(TestCase):
         git = Mock(side_effect=["file", "14", '{"brain/a.md":["src/*.py"]}', ""])
         self.assertEqual(contracts(git, "before", "after", {"src/thing.py"}),
                          [{"page":"brain/a.md","updated":False,"paths":["src/thing.py"]}])
+
+    def test_scoped_overview(self):
+        import json
+        from overview import parse
+        sample = dict(summary="Changed", impact="Medium", confidence="Low",
+                      reason="API", limits="No tests", steps=[dict(source="a",target="b",action="<script>")],
+                      areas=[dict(path="missing",change="unknown"),dict(path="a.py",change="Returns a sum")])
+        r = parse(json.dumps(sample), ["a.py"])
+        self.assertEqual(r["areas"], {"a.py": "Returns a sum"})
+        self.assertEqual(r["impact"], "medium")
+        self.result.update(r)
+        self.assertNotIn("<script>", artifact("demo", 1, self.job["head"], self.result, []))
+        with self.assertRaises(ValueError):
+            parse(json.dumps(dict(sample, confidence="pretend checked")), [])
+
+    def test_tolerate_failed_overview(self):
+        from overview import summarize
+        from unittest.mock import patch
+        with patch("overview.overview", side_effect=TimeoutError):
+            self.assertEqual(summarize(), {"analysis": ""})
