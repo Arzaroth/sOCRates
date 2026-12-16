@@ -17,6 +17,8 @@ services:
       - ./policy.py:/opt/ocr/policy.py:ro
       - runner:/home/runner
       - ./controller.py:/opt/ocr/controller.py:ro
+      - ./report.py:/opt/ocr/report.py:ro
+      - ./publish.py:/opt/ocr/publish.py:ro
     networks: [control, github]
   worker:
     <<: *isolated

@@ -1,0 +1,114 @@
+import re
+from urllib.error import HTTPError
+
+from report import artifact, block, clean, summary, verdict
+
+
+def added_lines(patch):
+    lines = {}
+    line = None
+    for row in patch.splitlines():
+        if row.startswith("@@"):
+            hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)", row)
+            line = int(hunk[1]) if hunk else None
+        elif line is not None and row.startswith(("+", " ")):
+            if row.startswith("+"):
+                lines[line] = row[1:]
+            line += 1
+    return lines
+
+
+def inline_comments(r, files):
+    changes = {f["filename"]: added_lines(f.get("patch") or "") for f in files}
+    comments = []
+    for finding in r["comments"]:
+        path, line = finding["path"], finding["start_line"]
+        if finding["state"] != "New" or line not in changes.get(path, {}) or len(comments) >= 20:
+            continue
+        body = block(f'{finding["severity"]} · {finding["content"][:5000]}')
+        suggestion = finding.get("suggestion_code")
+        if (suggestion and line == finding.get("end_line") and changes[path][line] == finding.get("existing_code")
+                and "`" not in suggestion and "\n" not in suggestion and "\r" not in suggestion
+                and clean(suggestion) == suggestion and len(suggestion) < 1500):
+            body += "\n\n```suggestion\n" + suggestion + "\n```"
+        comments.append({"path": path, "line": line, "side": "RIGHT", "body": body})
+        finding["inline"] = True
+    return comments
+
+
+def checks(api, root, head):
+    results = []
+    for suffix in ("check-runs?per_page=100", "status"):
+        try:
+            response = api(f"{root}/commits/{head}/{suffix}")
+        except HTTPError as e:
+            if e.code not in (403, 404):
+                raise
+            continue
+        for c in response.get("check_runs", []):
+            results.append({"name": c["name"], "state": c.get("conclusion") or c["status"]})
+        for c in response.get("statuses", []):
+            if c["context"] != "OCR / review":
+                results.append({"name": c["context"], "state": c["state"]})
+    return results
+
+
+def status(api, root, head, state, description, link=None):
+    data = {"state": state, "context": "OCR / review", "description": description[:140]}
+    if link:
+        data["target_url"] = link
+    try:
+        api(f"{root}/statuses/{head}", data)
+    except HTTPError as e:
+        if e.code not in (403, 404):
+            raise
+        print("Commit status not permitted", root, e.code)
+
+
+def publish(api, pages, job, result, history, latest):
+    repo, number, head = job["repo"], job["number"], job["head"]
+    root = f"repos/example-owner/{repo}"
+    pr = f"{root}/pulls/{number}"
+    url = f"https://github.com/example-owner/{repo}/pull/{number}"
+    result["checks"] = checks(api, root, head)
+    rows = inline_comments(result, pages(pr + "/files")) if result["comments"] else []
+    report = artifact(repo, number, head, result, history)
+    if latest() is None:
+        return False
+    link = None
+    try:
+        info = api(pr + "/artifacts/ocr-review",
+                   {"body": report, "commit_oid": head, "type": "embedded_html"}, method="PUT")
+        link = f'{url}/artifacts/{int(info["number"])}'
+    except HTTPError as e:
+        if e.code not in (403, 404, 413, 422):
+            raise
+        print("Artifact unavailable", repo, number, e.code)
+    inline = False
+    if rows:
+        marker = f'<!-- ocr-inline-v1 {head} -->'
+        inline = any(c["user"]["login"] == "example-owner" and (c.get("body") or "").startswith(marker)
+                     for c in pages(pr + "/reviews"))
+        if not inline:
+            if latest() is None:
+                return False
+            try:
+                api(pr + "/reviews", {"commit_id": head, "event": "COMMENT", "comments": rows,
+                                      "body": f"{marker}\nOpen Code Review · {len(rows)} new inline findings"})
+                inline = True
+            except HTTPError as e:
+                if e.code not in (403, 422):
+                    raise
+                print("Inline comments unavailable", repo, number, e.code)
+    comments = latest()
+    if comments is None:
+        return False
+    body = summary(job["marker"], head, result, link, inline)
+    prefix = f"<!-- ocr-v1 {repo} {number} "
+    previous = next((c for c in reversed(comments) if c["user"]["login"] == "example-owner"
+                     and c["body"].startswith(prefix)), None)
+    if previous:
+        api(f'{root}/issues/comments/{int(previous["id"])}', {"body": body}, method="PATCH")
+    else:
+        api(f"{root}/issues/{number}/comments", {"body": body})
+    return link or url

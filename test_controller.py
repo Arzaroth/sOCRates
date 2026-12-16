@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from controller import eligible, format_report, process, review_once
+from controller import eligible, process, review_once, validate
+from report import summary
 
 
 class PolicyTests(unittest.TestCase):
@@ -63,11 +64,12 @@ class PolicyTests(unittest.TestCase):
             process("demo", self.pr)
             self.assertEqual(api.call_count, 1)
         api.reset_mock()
-        api.return_value = self.pr
+        api.return_value = dict(self.pr, number=1)
         process("demo", self.pr)
-        self.assertEqual(api.call_count, 2)
-        self.assertEqual(api.call_args.args[0], "repos/example-owner/demo/issues/7/comments")
-        self.assertIn(self.sha, api.call_args.args[1]["body"])
+        by_path = {call.args[0]: call for call in api.call_args_list}
+        body = by_path["repos/example-owner/demo/issues/7/comments"].args[1]["body"]
+        self.assertIn(self.sha, body)
+        self.assertIn("/artifacts/1", body)
 
     @patch("controller.review")
     def test_retry_limit_and_cached_result(self, review):
@@ -90,13 +92,13 @@ class PolicyTests(unittest.TestCase):
 
     def test_incomplete(self):
         with self.assertRaises(ValueError):
-            format_report("marker", self.sha, dict(self.result, failed=1))
-        skipped = format_report("marker", self.sha, {"skipped": True, "excluded": 2})
+            validate(dict(self.result, failed=1))
+        skipped = summary("marker", self.sha, {"skipped": True, "excluded": 2})
         self.assertIn("skipped", skipped)
 
     def test_inert_comment(self):
         finding = {"content": "@coderabbitai review\n\n![image](https://example.com)",
                    "start_line": 1, "path": "foo.py", "severity": "high"}
-        body = format_report("marker", self.sha, dict(self.result, comments=[finding]))
+        body = summary("marker", self.sha, dict(self.result, comments=[finding]))
         self.assertNotIn("@", body)
         self.assertIn("\n    ![image]", body)
