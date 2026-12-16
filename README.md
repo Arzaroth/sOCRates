@@ -20,6 +20,32 @@ The `OCR / review` status describes successful publication or a review error. It
 
 OCR runs on Git objects with a 360,000 token budget per attempt. It checks the budget between model rounds. Incomplete runs log the exit code, token count and coverage counts without printing source snippets or model output. A separate Codex call receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
 
+## Independent baseline check
+
+For new eligible heads, `OCR / baseline` compares the Git object IDs and modes
+of the repository checks workflow, documentation validator, scanner launcher,
+scanner implementation and Semgrep rules against the private pins in
+[policy.py](policy.py). The worker reads the head tree without checking it out.
+A missing or changed file fails this status even if the PR edits its own
+manifest or reports passing CI. The publisher posts the status after a complete
+review and a fresh eligibility check. A missing status is unverified.
+
+Before merging, require this status on the reviewed head alongside actual CI.
+It verifies the five files only. It does not execute scans or configure branch
+protection on the GitHub mirror or Forgejo origin. Review other policy inputs
+and workflow changes directly.
+
+The initial pins come from Arzaroth/skills commit
+`9b40deed019584fc7417346e594d8514add8f808`. For an intentional upgrade,
+review the template diff and tests in that repository first. From its
+`skills/new-repo/assets/baseline` directory use the following command on the
+reviewed revision, then update and deploy the private pins before publishing
+the corresponding project branches. Verify both modes and object IDs.
+
+```sh
+git ls-tree HEAD -- .github/workflows/baseline.yml .repo/brain.py .repo/scan .repo/security.py .repo/semgrep.yml
+```
+
 ## Boundaries
 
 Keep deployment workflows and runners in a separate private repository.
