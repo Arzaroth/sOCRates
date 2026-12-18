@@ -151,7 +151,15 @@ class PolicyTests(unittest.TestCase):
 
     def test_draft(self):
         self.pr.update(draft=True, author_association="OWNER")
+        self.assertFalse(self.allowed())
+        self.assertTrue(self.allowed(self.owner))
+        self.pr["head"]["sha"] = "b" * 40
         self.assertFalse(self.allowed(self.owner))
+
+    def test_both_publisher_identities_prevent_replay(self):
+        self.pr["author_association"] = "OWNER"
+        for user in ("example-owner", "example-legacy[bot]"):
+            self.assertFalse(self.allowed({"body": "marker", "user": {"login": user}}))
 
     def test_incomplete(self):
         with self.assertRaises(ValueError):

@@ -68,7 +68,7 @@ class Reporting(TestCase):
         call = Mock(return_value={"number": 4})
         comments = [
             {
-                "user": {"login": "example-owner"},
+                "user": {"login": "example-legacy[bot]"},
                 "id": 12,
                 "body": "<!-- ocr-v1 demo 1 old -->",
             }
