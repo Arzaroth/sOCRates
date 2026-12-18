@@ -1,6 +1,6 @@
 # Private Open Code Review runner
 
-The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts from automatic model review, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -8,7 +8,7 @@ Owners, members and collaborators are eligible automatically. For everyone else,
 /open-code-review <full 40-character head SHA>
 ```
 
-A new head needs a new approval. The controller checks again just before publishing one advisory PR comment under the configured owner account. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. An unanchored review, missing history with an existing report, rewritten history or merge commit stops further model work. Retries can republish a cached result. They cannot buy another attempt.
+A maintainer can use that same command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as example-legacy[bot]. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. An unanchored review, missing history with an existing report, rewritten history or merge commit stops further model work. Retries can republish a cached result. They cannot buy another attempt.
 
 The first review starts at the merge base. The final review covers only the previous published head through the new head. The reviewer gets fixed scope instructions from the worker. Treat all output as untrusted. Repository code is never checked out or executed. The worker keeps at most one finding per added line of a selected file, drops suggested patches and excludes low severity. The final pass keeps only high or greater severity and suppresses repeat findings. Verify prior issues separately. No automatic fixes, approvals, or merges.
 
@@ -38,7 +38,7 @@ protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
 The current pins come from Arzaroth/skills commit
-`1671d7544e052775a2f13f51c082049fe84bf1c0`. Review the template diff and tests in that
+`2a64a46f5ca6cf7e15b5daea45fda0e59a72ca52`. Review the template diff and tests in that
 repository first. From a clean checkout of the approved commit generate a
 fresh copy with `python3 -B skills/new-repo/scripts/baseline.py <empty-directory> --apply`.
 For every path in the generated manifest and the manifest itself, record the
@@ -51,7 +51,7 @@ Never derive the approved values from a pull request being checked.
 
 Keep deployment workflows and runners in a separate private repository.
 
-Only the publisher mounts `publisher/token`, a fine-grained GitHub token for all enrolled repos with pull requests and commit statuses read/write plus mandatory metadata. The deployed token expires on 15 March 2027 at 23:00 UTC. Replace the file privately and recreate the publisher container before expiry. The runner and worker have no publisher credentials.
+Only the publisher mounts `publisher/app.pem` (0600). The configured review App signs short-lived JWTs and obtains installation tokens restricted to the enrolled repositories, Actions read, pull requests write and statuses write. There is no personal-token fallback. A 2026-12-18 maintainer request separated bot activity from the owner's history. The controller recognizes older owner reports to avoid duplicate reviews but edits only bot-owned comments. Rotate the key in GitHub App settings, replace it privately, recreate the publisher and verify the installation inventory before deleting the old key.
 
 The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
 
@@ -111,4 +111,15 @@ docker compose exec -T publisher python3 -B /opt/ocr/controller.py draft-evidenc
 
 This command rechecks the owner, draft state, base and head. Use it again
 after CI if no job pairs were available at first publication. The automatic
-scanner continues to skip drafts.
+scanner skips draft model reviews unless a maintainer requests that exact head.
+
+## Paired CI measurements
+
+On 2026-12-18 the maintainer requested automatic PR evidence. Disposable
+GitHub runners handle screenshots and timing. For trusted same-repo PRs,
+including drafts, the publisher looks for the exact base and head in the
+artifact name and JSON, checks run provenance and the archive digest, then
+renders bounded data into ci-comparison. It never extracts files or runs
+uploaded code. The PR controls the measurements, so these are advisory.
+Comparison failures are independent of OCR attempts. The publisher leaves
+untrusted forks with their Actions report only.
