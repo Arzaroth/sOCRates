@@ -1,6 +1,6 @@
 # Private Open Code Review runner
 
-The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, including drafts, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -8,17 +8,19 @@ Owners, members and collaborators are eligible automatically. For everyone else,
 /open-code-review <full 40-character head SHA>
 ```
 
-A new head needs a new approval. The controller checks again just before publishing one advisory PR comment under the configured owner account. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. After two failed model attempts for a head, dispatch a normal scan manually to retry.
+A new head needs a new approval. The controller checks again just before publishing one advisory PR comment under the configured owner account. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. An unanchored review, missing history with an existing report, rewritten history or merge commit stops further model work. Retries can republish a cached result. They cannot buy another attempt.
+
+The first review starts at the merge base. The final review covers only the previous published head through the new head. The reviewer gets fixed scope instructions from the worker. Treat all output as untrusted. Repository code is never checked out or executed. The worker keeps at most one finding per added line of a selected file, drops suggested patches and excludes low severity. The final pass keeps only high or greater severity and suppresses repeat findings. Verify prior issues separately. No automatic fixes, approvals, or merges.
 
 ## Reading a review
 
 The publisher updates one PR summary and one `ocr-review` HTML artifact associated with the reviewed commit. Enable Pull Request Artifacts in GitHub Feature Preview to see it. Reviewers without the preview can use the summary and inline discussions. A GitHub rejection of the artifact or inline locations falls back to the comment.
 
-New findings on added lines get a single COMMENT review with up to 20 threads. Suggestions require an exact single-line match. No fix is applied. Recurrence uses path, category and affected code or text. The last 30 review summaries are kept locally. A missing finding is marked as no longer reported. Confirm any fix against the code and tests before resolving it.
+New findings on added lines get a single COMMENT review with up to 20 threads. No fix is applied. Recurrence uses path, category and affected code or text. The last 30 review summaries are kept locally. A delta cannot establish that an earlier finding is resolved. Confirm any fix against the code and tests before resolving it.
 
 The `OCR / review` status describes successful publication or a review error. It is advisory. Read the finding count, exclusions and verification section before making a merge decision. CI results are a snapshot. Brain checks compare mapped paths on the base and head and flag pages for review.
 
-OCR runs on Git objects with a 540,000 token budget per attempt. It checks the budget between model rounds. Incomplete runs log the exit code, token count and coverage counts without printing source snippets or model output. A separate Codex call receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
+OCR runs on Git objects with a 540,000 token initial budget and a 90,000 token follow-up budget. It checks the budget between model rounds. Incomplete runs log the exit code, token count and coverage counts without printing source snippets or model output. Only the initial review makes a separate Codex call. It receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
 
 ## Independent baseline check
 
@@ -27,8 +29,9 @@ of the repository checks workflow, documentation validator, scanner launcher,
 scanner implementation and Semgrep rules against the private pins in
 [policy.py](policy.py). The worker reads the head tree without checking it out.
 A missing or changed file fails this status even if the PR edits its own
-manifest or reports passing CI. The publisher posts the status after a complete
-review and a fresh eligibility check. A missing status is unverified.
+manifest or reports passing CI. The publisher posts the status after a fresh eligibility check.
+After the cap, new eligible heads still get a Git-only baseline check.
+Those heads get no OCR review status or implied approval. A missing status is unverified.
 
 Before merging, require this status on the reviewed head alongside actual CI.
 It verifies the five files only. It does not execute scans or configure branch
