@@ -48,3 +48,71 @@ class WorkerTests(TestCase):
                 self.assertRaises(RuntimeError),
             ):
                 completed_review(CompletedProcess([], code, json.dumps(result)))
+
+    def test_delta_scope_and_untrusted_output(self):
+        from worker import scoped_comments
+
+        def git(*args):
+            self.assertEqual(args[-4:], ("previous", "head", "--", "a.py"))
+            return "@@ -1 +2,2 @@\n-x\n+y\n+z\n@@ -9 +10,0 @@\n-w"
+
+        f = {
+            "path": "a.py",
+            "start_line": 2,
+            "severity": "high",
+            "content": "bad",
+            "suggestion_code": "run this",
+        }
+        findings = [
+            dict(f, path="b.py"),
+            dict(f, start_line=1),
+            dict(f, start_line=10),
+            dict(f, severity="low"),
+            f,
+            f,
+            dict(f, start_line=3, severity="medium"),
+        ]
+        files = [{"path": "a.py", "will_review": True}]
+        self.assertEqual(len(scoped_comments(git, "previous", "head", files, findings, False)), 2)
+        kept = scoped_comments(git, "previous", "head", files, findings, True)
+        self.assertEqual(len(kept), 1)
+        self.assertNotIn("suggestion_code", kept[0])
+
+    def test_history_rewrite_or_merge_never_falls_back_to_full_review(self):
+        from unittest.mock import Mock
+
+        from worker import review_base
+
+        fork, previous, head = (c * 40 for c in "abc")
+        for answers, expected in [
+            ([fork], fork),
+            ([fork, previous, fork, ""], previous),
+            ([fork, fork], None),
+            ([fork, previous, fork, head], None),
+        ]:
+            self.assertEqual(
+                review_base(
+                    Mock(side_effect=answers),
+                    fork,
+                    head,
+                    None if len(answers) == 1 else previous,
+                ),
+                expected,
+            )
+
+    def test_baseline_only_never_starts_ocr(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from worker import review
+
+        job = {"repo": "demo", "head": "b" * 40, "base": "a" * 40, "baseline_only": True}
+        with (
+            TemporaryDirectory() as home,
+            patch("worker.shutil.copyfile"),
+            patch("worker.subprocess.run") as run,
+        ):
+            run.return_value.stdout = ""
+            self.assertTrue(review(job, Path(home))["baseline_only"])
+            self.assertTrue(all(c.args[0][0] == "git" for c in run.call_args_list))

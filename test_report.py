@@ -64,7 +64,13 @@ class Reporting(TestCase):
 
     def test_publish_updates_existing_comment(self):
         call = Mock(return_value={"number": 4})
-        comments = [{"user": {"login": "example-owner"}, "id": 12, "body": "<!-- ocr-v1 demo 1 old -->"}]
+        comments = [
+            {
+                "user": {"login": "example-owner"},
+                "id": 12,
+                "body": "<!-- ocr-v1 demo 1 old -->",
+            }
+        ]
         self.assertEqual(
             publish(call, lambda path: [], self.job, self.result, [], lambda: comments),
             "https://github.com/example-owner/demo/pull/1/artifacts/4",
@@ -108,7 +114,10 @@ class Reporting(TestCase):
             if path.endswith("/files"):
                 return [self.patch]
             return [
-                {"user": {"login": "example-owner"}, "body": "<!-- ocr-inline-v1 " + "a" * 40 + " -->"}
+                {
+                    "user": {"login": "example-owner"},
+                    "body": "<!-- ocr-inline-v1 " + "a" * 40 + " -->",
+                }
             ]
 
         call = Mock(return_value={"number": 4})
@@ -154,3 +163,15 @@ class Reporting(TestCase):
 
         with patch("overview.overview", side_effect=TimeoutError):
             self.assertEqual(summarize(), {"analysis": ""})
+
+
+class DeltaTests(TestCase):
+    def test_delta_keeps_prior_findings(self):
+        from report import classify, summary
+
+        finding = {"path": "a", "start_line": 1, "severity": "high", "content": "existing"}
+        old = classify({"comments": [finding]}, {})
+        result = {"previous": "b" * 40, "comments": [finding.copy()], "files": 1, "excluded": 0}
+        assert classify(result, {"issues": old}) == old
+        assert not result["comments"] and not result["absent"]
+        assert "Earlier findings were not rechecked" in summary("marker", "a" * 40, result)

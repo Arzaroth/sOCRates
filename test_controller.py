@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -21,7 +22,10 @@ class PolicyTests(unittest.TestCase):
             "author_association": "NONE",
             "user": {"type": "User"},
         }
-        self.owner = {"body": "/open-code-review " + self.sha, "user": {"login": "example-owner"}}
+        self.owner = {
+            "body": "/open-code-review " + self.sha,
+            "user": {"login": "example-owner"},
+        }
         self.result = {"files": 1, "excluded": 0, "failed": 0, "comments": []}
 
     def allowed(self, *comments):
@@ -80,23 +84,68 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("/artifacts/1", body)
 
     @patch("controller.review")
-    def test_retry_limit_and_cached_result(self, review):
-        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40, "marker": "marker"}
+    def test_failed_attempt_cannot_be_retried_or_replaced_with_full_review(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
         directory = Path.home() / "reports"
         review.side_effect = TimeoutError
-        for _ in range(2):
-            with self.assertRaises(TimeoutError):
-                review_once(job, directory)
-        self.assertIsNone(review_once(job, directory))
-        self.assertEqual(review.call_count, 2)
-        review.side_effect = None
-        review.return_value = self.result
+        with self.assertRaises(TimeoutError):
+            review_once(job, directory)
         with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
-            body = review_once(job, directory)
-        self.assertEqual(review_once(job, directory), body)
-        self.assertEqual(review.call_count, 3)
-        review_once(dict(job, head="b" * 40), directory)
-        self.assertEqual(review.call_count, 4)
+            self.assertIsNone(review_once(job, directory))
+            review.assert_called_once()
+            review.side_effect = None
+            review.return_value = {"baseline_only": True, "baseline": {}}
+            review_once(dict(job, head="b" * 40), directory)
+            self.assertTrue(review.call_args.args[0]["baseline_only"])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_cap_across_pushes_and_dispatches(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+
+        def worker(job):
+            if job.get("baseline_only"):
+                return {"baseline_only": True, "baseline": {}}
+            return self.result.copy()
+
+        review.side_effect = worker
+        for char in "aaccdde":
+            self.pr["head"]["sha"] = char * 40
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
+                process("demo", self.pr)
+        jobs = [call.args[0] for call in review.call_args_list]
+        self.assertEqual(len(jobs), 4)
+        self.assertNotIn("previous", jobs[0])
+        self.assertEqual(jobs[1]["previous"], self.sha)
+        self.assertTrue(all(j["baseline_only"] for j in jobs[2:]))
+        self.assertEqual(
+            sum(
+                c.args[1].get("context") == "OCR / review"
+                for c in api.call_args_list
+                if len(c.args) > 1 and isinstance(c.args[1], dict)
+            ),
+            2,
+        )
+
+    @patch("controller.review")
+    def test_existing_histories_cannot_reset_budget(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home()
+        (directory / "demo-7.history").write_text(
+            json.dumps({"history": [{"head": c * 40} for c in "def"]})
+        )
+        review.return_value = {"baseline_only": True, "baseline": {}}
+        review_once(job, directory)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+        review_once(dict(job, number=8, missing_history=True), directory)
+        review_once(dict(job, number=8, head="e" * 40), directory)
+        self.assertTrue(all(c.args[0].get("baseline_only") for c in review.call_args_list))
+
+    def test_draft(self):
+        self.pr.update(draft=True, author_association="OWNER")
+        self.assertFalse(self.allowed(self.owner))
 
     def test_incomplete(self):
         with self.assertRaises(ValueError):
@@ -126,8 +175,13 @@ class PolicyTests(unittest.TestCase):
         path = ".repo/scan"
         changed = dict(BASELINE)
         changed[path] = changed[path].replace("100755", "100644")
-        for entries, expected in ((BASELINE, "success"), (changed, "failure"), ({}, "failure")):
+        for entries, expected in (
+            (BASELINE, "success"),
+            (changed, "failure"),
+            ({}, "failure"),
+        ):
             api.reset_mock()
+            self.pr["number"] += 1
             review.return_value = dict(self.result, baseline=entries)
             process("sample", self.pr)
             statuses = {
