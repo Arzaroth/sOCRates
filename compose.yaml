@@ -18,6 +18,7 @@ services:
       - runner:/home/runner
       - ./dispatch:/dispatch:ro
       - ./scanner.py:/opt/ocr/scanner.py:ro
+      - ./app_auth.py:/opt/ocr/app_auth.py:ro
       - ./controller.py:/opt/ocr/controller.py:ro
       - ./report.py:/opt/ocr/report.py:ro
       - ./publish.py:/opt/ocr/publish.py:ro
@@ -32,10 +33,11 @@ services:
       HOME: /state
     entrypoint: ["python3", "-Bu", "/opt/ocr/scanner.py", "serve"]
     volumes:
-      - ./publisher/token:/run/secrets/publisher:ro
+      - ./publisher/app.pem:/run/secrets/ocr-app:ro
       - ./state:/state
       - ./dispatch:/dispatch
       - ./policy.py:/opt/ocr/policy.py:ro
+      - ./app_auth.py:/opt/ocr/app_auth.py:ro
       - ./controller.py:/opt/ocr/controller.py:ro
       - ./report.py:/opt/ocr/report.py:ro
       - ./publish.py:/opt/ocr/publish.py:ro

@@ -36,7 +36,6 @@ class Manual(socketserver.BaseRequestHandler):
 
 def serve():
     os.umask(0o077)
-    os.environ["OCR_GITHUB_TOKEN"] = Path("/run/secrets/publisher").read_text().strip()
     Path(SOCKET).unlink(missing_ok=True)
     with socketserver.UnixStreamServer(SOCKET, Manual) as server:
         os.chmod(SOCKET, 0o666)

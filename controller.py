@@ -1,11 +1,11 @@
 import json
-import os
 import re
 import sys
 from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from app_auth import AUTHORS, token
 from policy import REPOS, baseline_status
 from publish import publish, status
 from report import classify, verdict
@@ -19,7 +19,7 @@ def api(path, body=None, method=None):
         method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={
-            "Authorization": "Bearer " + os.environ["OCR_GITHUB_TOKEN"],
+            "Authorization": "Bearer " + token(),
             "X-GitHub-Api-Version": "2026-03-10",
             "Accept": "application/vnd.github+json",
             "Content-Type": "application/json",
@@ -50,18 +50,22 @@ def review(job):
 
 
 def eligible(root, pr, comments, marker):
-    if pr["state"] != "open" or pr.get("draft"):
+    if pr["state"] != "open":
         return False
     if any(
-        c["user"]["login"] == "example-owner" and c["body"].startswith(marker)
-        for c in comments
+        c["user"]["login"] in AUTHORS and c["body"].startswith(marker) for c in comments
     ):
         return False
-    if pr["user"]["type"] == "User" and pr["author_association"] in {
-        "OWNER",
-        "MEMBER",
-        "COLLABORATOR",
-    }:
+    if (
+        not pr.get("draft")
+        and pr["user"]["type"] == "User"
+        and pr["author_association"]
+        in {
+            "OWNER",
+            "MEMBER",
+            "COLLABORATOR",
+        }
+    ):
         return True
     command = "/open-code-review " + pr["head"]["sha"]
     for c in comments:
@@ -165,7 +169,7 @@ def process(repo, pr):
     state = directory / f"{repo}-{number}.history"
     job = {"repo": repo, "number": number, "base": base, "head": head, "marker": marker}
     job["missing_history"] = not state.exists() and any(
-        c["user"]["login"] == "example-owner"
+        c["user"]["login"] in AUTHORS
         and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
         for c in comments
     )
@@ -256,9 +260,6 @@ def draft_evidence(repo, number, head):
 
 def main():
     if len(sys.argv) == 5 and sys.argv[1] == "draft-evidence":
-        os.environ["OCR_GITHUB_TOKEN"] = (
-            Path("/run/secrets/publisher").read_text().strip()
-        )
         print(draft_evidence(sys.argv[2], int(sys.argv[3]), sys.argv[4]))
         return
     if len(sys.argv) > 1 and sys.argv[1] == "smoke":
@@ -274,8 +275,7 @@ def main():
             "findings",
         )
         return
-    if api("user")["login"] != "example-owner":
-        raise RuntimeError("Unexpected publisher")
+    token()
     failed = False
     for repo in REPOS:
         try:
