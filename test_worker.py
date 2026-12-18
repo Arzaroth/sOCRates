@@ -21,7 +21,9 @@ class WorkerTests(TestCase):
     def test_completed_and_reused(self):
         result = self.result()
         run = CompletedProcess([], 0, json.dumps(result))
-        self.assertEqual(completed_review(run), (result, result["manifest"]["coverage"]))
+        self.assertEqual(
+            completed_review(run), (result, result["manifest"]["coverage"])
+        )
 
     def test_partial_budget_exit_zero_is_not_success(self):
         result = self.result(reused=[], failed=[2])
@@ -73,7 +75,9 @@ class WorkerTests(TestCase):
             dict(f, start_line=3, severity="medium"),
         ]
         files = [{"path": "a.py", "will_review": True}]
-        self.assertEqual(len(scoped_comments(git, "previous", "head", files, findings, False)), 2)
+        self.assertEqual(
+            len(scoped_comments(git, "previous", "head", files, findings, False)), 2
+        )
         kept = scoped_comments(git, "previous", "head", files, findings, True)
         self.assertEqual(len(kept), 1)
         self.assertNotIn("suggestion_code", kept[0])
@@ -107,7 +111,12 @@ class WorkerTests(TestCase):
 
         from worker import review
 
-        job = {"repo": "demo", "head": "b" * 40, "base": "a" * 40, "baseline_only": True}
+        job = {
+            "repo": "demo",
+            "head": "b" * 40,
+            "base": "a" * 40,
+            "baseline_only": True,
+        }
         with (
             TemporaryDirectory() as home,
             patch("worker.shutil.copyfile"),
@@ -115,4 +124,10 @@ class WorkerTests(TestCase):
         ):
             run.return_value.stdout = ""
             self.assertTrue(review(job, Path(home))["baseline_only"])
+            (Path(home) / "second").mkdir()
+            self.assertTrue(
+                review(dict(job, evidence_only=True), Path(home) / "second")[
+                    "evidence_only"
+                ]
+            )
             self.assertTrue(all(c.args[0][0] == "git" for c in run.call_args_list))

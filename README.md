@@ -38,7 +38,7 @@ protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
 The current pins come from Arzaroth/skills commit
-`8309f9b46939305d4b3adb8957f2a9b2c0b704b7`. Review the template diff and tests in that
+`1671d7544e052775a2f13f51c082049fe84bf1c0`. Review the template diff and tests in that
 repository first. From a clean checkout of the approved commit generate a
 fresh copy with `python3 -B skills/new-repo/scripts/baseline.py <empty-directory> --apply`.
 For every path in the generated manifest and the manifest itself, record the
@@ -81,3 +81,34 @@ Run `python3 -m unittest` and `actionlint` with the custom runner label configur
 Keep registration and credentials on the deployment host.
 
 To pause scans, stop the publisher container. Disabling the Actions workflow only disables manual dispatch. To stop access to the model immediately, stop the worker and revoke its scoped key in Remuda.
+
+## Comparison evidence
+
+The report compares the actual reviewed revisions, including the limited
+range of a follow-up. It embeds changed PNGs from Git without launching apps,
+running PR code or contacting external image hosts. Keep screenshots at stable
+paths across revisions. It considers eight paths and up to 480,000 bytes of PNG
+data total, with at most 16 megapixels per image. Changed file sizes are a
+sample, independent of application or CI performance.
+
+For measured application data, commit comparable measurements under the same
+labels in both revisions of `.github/ocr/benchmarks.json`, for example
+`{"startup (ms)":42,"throughput (ops/s)":1200}`. Units are ms, s, bytes, MB or
+ops/s. Use the same hardware, workload and sampling policy. Reports identify
+these as repository-supplied data. CI timing pairs use unique successful jobs
+by app and name at publication. Missing measurements stay absent. Diagrams
+show inferred imports and workflow references, falling back to the review
+flow or mapped documentation when no such edges exist.
+
+After the model cap, Git-only results can update a separate `ocr-evidence`
+artifact for the new head. This leaves the last AI review at its own commit.
+For an owner-authored same-repo draft, an operator can request the independent
+baseline and comparison without creating a review or changing its budget.
+
+```sh
+docker compose exec -T publisher python3 -B /opt/ocr/controller.py draft-evidence REPO NUMBER FULL_SHA
+```
+
+This command rechecks the owner, draft state, base and head. Use it again
+after CI if no job pairs were available at first publication. The automatic
+scanner continues to skip drafts.

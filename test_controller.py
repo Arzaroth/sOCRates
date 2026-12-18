@@ -12,7 +12,9 @@ from report import summary
 class PolicyTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, HOME=home, GITHUB_EVENT_NAME="schedule"))
+        self.enterContext(
+            patch.dict(os.environ, HOME=home, GITHUB_EVENT_NAME="schedule")
+        )
         self.sha = "a" * 40
         self.pr = {
             "head": {"sha": self.sha},
@@ -84,7 +86,9 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("/artifacts/1", body)
 
     @patch("controller.review")
-    def test_failed_attempt_cannot_be_retried_or_replaced_with_full_review(self, review):
+    def test_failed_attempt_cannot_be_retried_or_replaced_with_full_review(
+        self, review
+    ):
         job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
         directory = Path.home() / "reports"
         review.side_effect = TimeoutError
@@ -141,7 +145,9 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(review.call_args.args[0]["baseline_only"])
         review_once(dict(job, number=8, missing_history=True), directory)
         review_once(dict(job, number=8, head="e" * 40), directory)
-        self.assertTrue(all(c.args[0].get("baseline_only") for c in review.call_args_list))
+        self.assertTrue(
+            all(c.args[0].get("baseline_only") for c in review.call_args_list)
+        )
 
     def test_draft(self):
         self.pr.update(draft=True, author_association="OWNER")
@@ -189,7 +195,9 @@ class PolicyTests(unittest.TestCase):
                 for c in api.call_args_list
                 if c.args[0] == "repos/example-owner/sample/statuses/" + self.sha
             }
-            self.assertEqual(statuses, {"OCR / baseline": expected, "OCR / review": "success"})
+            self.assertEqual(
+                statuses, {"OCR / baseline": expected, "OCR / review": "success"}
+            )
 
     def test_independent_pins_reject_missing_and_modified_files(self):
         from policy import BASELINE, baseline_entries, baseline_status
@@ -207,3 +215,29 @@ class PolicyTests(unittest.TestCase):
             changed[path] = "100644 blob " + "f" * 40
             self.assertEqual(baseline_status(changed)[0], "failure")
             self.assertIn(path, baseline_status(changed)[1])
+
+    @patch("controller.api")
+    @patch("controller.review")
+    def test_owner_draft_is_evidence_only(self, review, api):
+        from controller import draft_evidence
+        from policy import BASELINE
+
+        self.pr.update(draft=True)
+        self.pr["user"]["login"] = "example-owner"
+        self.pr["head"]["repo"] = {"full_name": "example-owner/demo"}
+        api.return_value = self.pr
+        review.return_value = dict(
+            self.result, baseline_only=True, evidence_only=True, baseline=BASELINE
+        )
+        self.assertIn("/artifacts/7", draft_evidence("demo", 7, self.sha))
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+        writes = [c.args for c in api.call_args_list if len(c.args) > 1]
+        self.assertEqual(len(writes), 2)
+        self.assertEqual(writes[0][1]["context"], "OCR / baseline")
+        self.assertTrue(writes[1][0].endswith("/artifacts/ocr-evidence"))
+        self.assertNotIn("No findings", writes[1][1]["body"])
+        self.assertEqual(writes[1][1]["commit_oid"], self.sha)
+        self.pr["user"]["login"] = "other"
+        with self.assertRaises(ValueError):
+            draft_evidence("demo", 7, self.sha)
+        review.assert_called_once()
