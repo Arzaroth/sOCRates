@@ -52,7 +52,10 @@ def review(job):
 def eligible(root, pr, comments, marker):
     if pr["state"] != "open" or pr.get("draft"):
         return False
-    if any(c["user"]["login"] == "example-owner" and c["body"].startswith(marker) for c in comments):
+    if any(
+        c["user"]["login"] == "example-owner" and c["body"].startswith(marker)
+        for c in comments
+    ):
         return False
     if pr["user"]["type"] == "User" and pr["author_association"] in {
         "OWNER",
@@ -113,7 +116,11 @@ def review_once(job, directory):
         previous["attempted"] = turns
         previous["blocked"] = bool(job.get("missing_history"))
         save(ledger, previous)
-    if pending.get("head") == head and pending.get("base") == base and "result" in pending:
+    if (
+        pending.get("head") == head
+        and pending.get("base") == base
+        and "result" in pending
+    ):
         return pending["result"]
     if head in turns or previous.get("baseline_head") == head:
         return None
@@ -121,6 +128,7 @@ def review_once(job, directory):
     request = {"repo": job["repo"], "base": base, "head": head}
     if len(turns) >= MAX_TURNS or (turns and not history) or previous.get("blocked"):
         request["baseline_only"] = True
+        request["evidence_only"] = True
     else:
         if history:
             request["previous"] = history[-1]["head"]
@@ -157,7 +165,8 @@ def process(repo, pr):
     state = directory / f"{repo}-{number}.history"
     job = {"repo": repo, "number": number, "base": base, "head": head, "marker": marker}
     job["missing_history"] = not state.exists() and any(
-        c["user"]["login"] == "example-owner" and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
+        c["user"]["login"] == "example-owner"
+        and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
         for c in comments
     )
     try:
@@ -170,6 +179,11 @@ def process(repo, pr):
         status(api, root, head, state_name, description, context="OCR / baseline")
         previous = json.loads(state.read_bytes()) if state.exists() else {}
         if result.get("baseline_only"):
+            if result.get("evidence_only"):
+                try:
+                    publish(api, pages, job, result, [], latest)
+                except SCAN_ERRORS as error:
+                    print("Evidence unavailable", repo, number, type(error).__name__)
             previous["baseline_head"] = head
             save(state, previous)
             (directory / f"{repo}-{number}").unlink(missing_ok=True)
@@ -196,7 +210,57 @@ def process(repo, pr):
         raise
 
 
+def draft_evidence(repo, number, head):
+    if repo not in REPOS or number < 1 or not re.fullmatch("[0-9a-f]{40}", head):
+        raise ValueError("Invalid draft")
+    root = f"repos/example-owner/{repo}"
+    path = f"{root}/pulls/{number}"
+    pr = api(path)
+    base = pr["base"]["sha"]
+
+    def current(item):
+        return (
+            item["state"] == "open"
+            and item.get("draft")
+            and item["user"]["login"] == "example-owner"
+            and item["head"]["repo"]["full_name"] == f"example-owner/{repo}"
+            and item["head"]["sha"] == head
+            and item["base"]["sha"] == base
+        )
+
+    if not current(pr):
+        raise ValueError("Expected an owner draft at the specified revision")
+    request = {
+        "repo": repo,
+        "base": base,
+        "head": head,
+        "baseline_only": True,
+        "evidence_only": True,
+    }
+    result = review(request)
+    if not result.get("baseline_only") or not current(api(path)):
+        raise ValueError("Draft or scope changed")
+    state, message = baseline_status(result.get("baseline", {}))
+    status(api, root, head, state, message, context="OCR / baseline")
+    if result.get("evidence_only"):
+        return publish(
+            api,
+            pages,
+            dict(request, number=number),
+            result,
+            [],
+            lambda: [] if current(api(path)) else None,
+        )
+    return False
+
+
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "draft-evidence":
+        os.environ["OCR_GITHUB_TOKEN"] = (
+            Path("/run/secrets/publisher").read_text().strip()
+        )
+        print(draft_evidence(sys.argv[2], int(sys.argv[3]), sys.argv[4]))
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "smoke":
         result = review({"smoke": True})
         validate(result)

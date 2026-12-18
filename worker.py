@@ -7,7 +7,7 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from evidence import evidence
+from evidence import comparison, evidence, static_comparison
 from overview import summarize
 from policy import REPOS, baseline_entries
 
@@ -146,6 +146,11 @@ def review(job, home):
             text=True,
         ).stdout.strip()
 
+    def read_blob(oid):
+        return subprocess.check_output(
+            ["git", "cat-file", "blob", oid], cwd=repo, env=env, timeout=30
+        )
+
     previous = job.get("previous")
     git("init", "--quiet", "--template=")
     if job == {"smoke": True}:
@@ -169,7 +174,9 @@ def review(job, home):
         (repo / "maths.py").unlink()
     else:
         name, base, head = job["repo"], job["base"], job["head"]
-        if name not in REPOS or not all(re.fullmatch("[0-9a-f]{40}", s) for s in (base, head)):
+        if name not in REPOS or not all(
+            re.fullmatch("[0-9a-f]{40}", s) for s in (base, head)
+        ):
             raise ValueError("Invalid input")
         git(
             "fetch",
@@ -185,7 +192,14 @@ def review(job, home):
         git("config", "remote.origin.partialclonefilter", "blob:none")
         git("update-ref", "HEAD", head)
         if job.get("baseline_only"):
-            return {"baseline_only": True, "baseline": baseline_entries(git, head)}
+            result = {"baseline_only": True, "baseline": baseline_entries(git, head)}
+            if job.get("evidence_only"):
+                try:
+                    fork = git("merge-base", base, head)
+                    result.update(static_comparison(git, read_blob, fork, head))
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    print("Static comparison unavailable", flush=True)
+            return result
         base = review_base(git, base, head, previous)
         if not base:
             return {"baseline_only": True, "baseline": baseline_entries(git, head)}
@@ -202,7 +216,8 @@ def review(job, home):
         "--audience",
         "agent",
         "--background",
-        REVIEW_SCOPE + (" Only new major failures in this follow-up." if previous else ""),
+        REVIEW_SCOPE
+        + (" Only new major failures in this follow-up." if previous else ""),
     ]
     preview = json.loads(
         subprocess.run(
@@ -215,6 +230,27 @@ def review(job, home):
         ).stdout
     )
     facts = evidence(git, base, head, preview)
+    try:
+        paths = {f["path"] for f in preview["files"]}
+        paths.update(
+            git(
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                base,
+                head,
+                "--",
+                "*.png",
+                "*.PNG",
+            )
+            .strip("\x00")
+            .split("\x00")[:8]
+        )
+        paths.discard("")
+        facts["comparison"] = comparison(git, base, head, paths, read_blob)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("Comparison unavailable", flush=True)
     facts["baseline"] = baseline_entries(git, head)
     if not preview["reviewable_count"]:
         return {
@@ -249,7 +285,9 @@ def review(job, home):
     comments = scoped_comments(
         git, base, head, preview["files"], result.get("comments") or [], bool(previous)
     )
-    overview = {} if previous else summarize(git, base, head, facts["changes"], comments)
+    overview = (
+        {} if previous else summarize(git, base, head, facts["changes"], comments)
+    )
     return {
         **facts,
         **overview,

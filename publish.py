@@ -23,7 +23,11 @@ def inline_comments(r, files):
     comments = []
     for finding in r["comments"]:
         path, line = finding["path"], finding["start_line"]
-        if finding["state"] != "New" or line not in changes.get(path, {}) or len(comments) >= 20:
+        if (
+            finding["state"] != "New"
+            or line not in changes.get(path, {})
+            or len(comments) >= 20
+        ):
             continue
         body = block(f"{finding['severity']} · {finding['content'][:5000]}")
         suggestion = finding.get("suggestion_code")
@@ -43,7 +47,7 @@ def inline_comments(r, files):
     return comments
 
 
-def checks(api, root, head):
+def checks(api, root, head, comparison=None):
     results = []
     for suffix in ("check-runs?per_page=100", "status"):
         try:
@@ -53,8 +57,14 @@ def checks(api, root, head):
                 raise
             e.close()
             continue
+        if comparison and "check_runs" in response:
+            comparison["ci"] = timing_pairs(
+                api, root, comparison["from"], durations(response["check_runs"])
+            )
         for c in response.get("check_runs", []):
-            results.append({"name": c["name"], "state": c.get("conclusion") or c["status"]})
+            results.append(
+                {"name": c["name"], "state": c.get("conclusion") or c["status"]}
+            )
         for c in response.get("statuses", []):
             if c["context"] != "OCR / review":
                 results.append({"name": c["context"], "state": c["state"]})
@@ -79,15 +89,16 @@ def publish(api, pages, job, result, history, latest):
     root = f"repos/example-owner/{repo}"
     pr = f"{root}/pulls/{number}"
     url = f"https://github.com/example-owner/{repo}/pull/{number}"
-    result["checks"] = checks(api, root, head)
+    result["checks"] = checks(api, root, head, result.get("comparison"))
     rows = inline_comments(result, pages(pr + "/files")) if result["comments"] else []
     report = artifact(repo, number, head, result, history)
     if latest() is None:
         return False
     link = None
+    name = "ocr-evidence" if result.get("evidence_only") else "ocr-review"
     try:
         info = api(
-            pr + "/artifacts/ocr-review",
+            pr + "/artifacts/" + name,
             {"body": report, "commit_oid": head, "type": "embedded_html"},
             method="PUT",
         )
@@ -97,11 +108,14 @@ def publish(api, pages, job, result, history, latest):
             raise
         e.close()
         print("Artifact unavailable", repo, number, e.code)
+    if result.get("evidence_only"):
+        return link
     inline = False
     if rows:
         marker = f"<!-- ocr-inline-v1 {head} -->"
         inline = any(
-            c["user"]["login"] == "example-owner" and (c.get("body") or "").startswith(marker)
+            c["user"]["login"] == "example-owner"
+            and (c.get("body") or "").startswith(marker)
             for c in pages(pr + "/reviews")
         )
         if not inline:
@@ -137,7 +151,56 @@ def publish(api, pages, job, result, history, latest):
         None,
     )
     if previous:
-        api(f"{root}/issues/comments/{int(previous['id'])}", {"body": body}, method="PATCH")
+        api(
+            f"{root}/issues/comments/{int(previous['id'])}",
+            {"body": body},
+            method="PATCH",
+        )
     else:
         api(f"{root}/issues/{number}/comments", {"body": body})
     return link or url
+
+
+def durations(rows):
+    from datetime import datetime
+
+    times = {}
+    seen = set()
+    for c in rows:
+        key = (c.get("app", {}).get("id"), c["name"])
+        if key in seen:
+            times.pop(key, None)
+            continue
+        seen.add(key)
+        if (
+            c.get("conclusion") != "success"
+            or not c.get("started_at")
+            or not c.get("completed_at")
+        ):
+            continue
+        try:
+            elapsed = datetime.fromisoformat(
+                c["completed_at"]
+            ) - datetime.fromisoformat(c["started_at"])
+        except (ValueError, TypeError):
+            continue
+        if elapsed.total_seconds() >= 0:
+            times[key] = elapsed.total_seconds()
+    return times
+
+
+def timing_pairs(api, root, base, head_times):
+    if not head_times:
+        return []
+    try:
+        rows = api(f"{root}/commits/{base}/check-runs?per_page=100").get(
+            "check_runs", []
+        )
+    except (OSError, ValueError):
+        return []
+    previous = durations(rows)
+    common = previous.keys() & head_times.keys()
+    return [
+        [key[1], previous[key], head_times[key]]
+        for key in sorted(common, key=lambda k: (-head_times[k], k[1]))[:12]
+    ]
