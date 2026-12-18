@@ -2,11 +2,12 @@ REPOS = ("example-service", "example-library", "example-tests", "demo", "example
 
 BASELINE = {
     ".claude/skills/brain/SKILL.md": "100644 blob a6b6df94b25f675a38e9a22b74a8c5bf06f03a47",
-    ".claude/skills/feature-treatment/SKILL.md": "100644 blob 72cf48b9a9aab4489655e82b2d6dde5c811087e9",
     ".github/workflows/baseline.yml": "100644 blob c3d80e72b98b0912398b10ec97921ac3d49a0492",
-    ".repo/baseline.json": "100644 blob 47ceb1dc7593fbaebf8867f6b2bd5b406d227c76",
+    ".github/workflows/evidence.yml": "100644 blob 7320a9d3ad60aa721135b0996c221f3f3c6ef7c9",
+    ".repo/baseline.json": "100644 blob da47257d501d33e197b35583d7b410569c31bc77",
     ".repo/brain.py": "100644 blob 0b0bdcf9394c261ab3de645c5be9181002de9550",
     ".repo/decisions.py": "100644 blob 1176d1ae905e85598a8fac878249dd4d379815c6",
+    ".repo/evidence.py": "100644 blob ba1153fd3733b63a57dbe72146cea9e88d63e3fa",
     ".repo/scan": "100755 blob 5af751824a58c62ddb486e78b3358c345d59940a",
     ".repo/security.py": "100644 blob 7f9a3af464035be9f7956f885bbb6a435015b365",
     ".repo/semgrep.yml": "100644 blob 8d31d0b46568f6d511b7dbe2f98025c069e356a7",
