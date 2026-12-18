@@ -25,8 +25,7 @@ OCR runs on Git objects with a 540,000 token initial budget and a 90,000 token f
 ## Independent baseline check
 
 For new eligible heads, `OCR / baseline` compares the Git object IDs and modes
-of the repository checks workflow, documentation validator, scanner launcher,
-scanner implementation and Semgrep rules against the private pins in
+of every managed file and the generated manifest against the private pins in
 [policy.py](policy.py). The worker reads the head tree without checking it out.
 A missing or changed file fails this status even if the PR edits its own
 manifest or reports passing CI. The publisher posts the status after a fresh eligibility check.
@@ -34,20 +33,19 @@ After the cap, new eligible heads still get a Git-only baseline check.
 Those heads get no OCR review status or implied approval. A missing status is unverified.
 
 Before merging, require this status on the reviewed head alongside actual CI.
-It verifies the five files only. It does not execute scans or configure branch
+It verifies managed files only. It does not execute scans or configure branch
 protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
 The current pins come from Arzaroth/skills commit
-`89522dfb8b09a838db49aa4e0c8117354c011719`. For an intentional upgrade,
-review the template diff and tests in that repository first. From its
-`skills/new-repo/assets/baseline` directory use the following command on the
-reviewed revision, then update and deploy the private pins before publishing
-the corresponding project branches. Verify both modes and object IDs.
-
-```sh
-git ls-tree HEAD -- .github/workflows/baseline.yml .repo/brain.py .repo/scan .repo/security.py .repo/semgrep.yml
-```
+`8309f9b46939305d4b3adb8957f2a9b2c0b704b7`. Review the template diff and tests in that
+repository first. From a clean checkout of the approved commit generate a
+fresh copy with `python3 -B skills/new-repo/scripts/baseline.py <empty-directory> --apply`.
+For every path in the generated manifest and the manifest itself, record the
+Git blob ID from `git hash-object --no-filters <file>` and the executable mode.
+Compare the pins with `git ls-tree HEAD -- <paths>` on every target branch.
+Deploy the independently reviewed pins before publishing those branches.
+Never derive the approved values from a pull request being checked.
 
 ## Boundaries
 
