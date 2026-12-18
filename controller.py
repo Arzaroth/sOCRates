@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from app_auth import AUTHORS, token
+from comparison import publish_comparison
 from policy import REPOS, baseline_status
 from publish import publish, status
 from report import classify, verdict
@@ -280,6 +281,21 @@ def main():
     for repo in REPOS:
         try:
             for pr in pages(f"repos/example-owner/{repo}/pulls"):
+                try:
+                    publish_comparison(api, repo, pr, Path.home() / ".ocr-pending")
+                except (
+                    *SCAN_ERRORS,
+                    AttributeError,
+                    ArithmeticError,
+                    EOFError,
+                ) as error:
+                    print(
+                        "Comparison unavailable",
+                        repo,
+                        pr["number"],
+                        type(error).__name__,
+                        getattr(error, "code", ""),
+                    )
                 try:
                     process(repo, pr)
                 except SCAN_ERRORS as error:

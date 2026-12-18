@@ -19,6 +19,7 @@ services:
       - ./dispatch:/dispatch:ro
       - ./scanner.py:/opt/ocr/scanner.py:ro
       - ./app_auth.py:/opt/ocr/app_auth.py:ro
+      - ./comparison.py:/opt/ocr/comparison.py:ro
       - ./controller.py:/opt/ocr/controller.py:ro
       - ./report.py:/opt/ocr/report.py:ro
       - ./publish.py:/opt/ocr/publish.py:ro
@@ -38,6 +39,7 @@ services:
       - ./dispatch:/dispatch
       - ./policy.py:/opt/ocr/policy.py:ro
       - ./app_auth.py:/opt/ocr/app_auth.py:ro
+      - ./comparison.py:/opt/ocr/comparison.py:ro
       - ./controller.py:/opt/ocr/controller.py:ro
       - ./report.py:/opt/ocr/report.py:ro
       - ./publish.py:/opt/ocr/publish.py:ro
