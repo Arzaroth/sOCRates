@@ -50,7 +50,7 @@ def review(job):
 
 
 def eligible(root, pr, comments, marker):
-    if pr["state"] != "open":
+    if pr["state"] != "open" or pr.get("draft"):
         return False
     if any(c["user"]["login"] == "example-owner" and c["body"].startswith(marker) for c in comments):
         return False
@@ -84,24 +84,56 @@ def save(state, data):
     temp.replace(state)
 
 
+MAX_TURNS = 2
+
+
+def attempts(previous, pending):
+    if "attempted" in previous:
+        return previous["attempted"]
+    heads = [row["head"] for row in previous.get("history", [])]
+    if (
+        pending
+        and not pending.get("result", {}).get("baseline_only")
+        and pending["head"] not in heads
+    ):
+        heads.extend([pending["head"]] * pending.get("attempts", 1))
+    return heads
+
+
 def review_once(job, directory):
     directory.mkdir(mode=0o700, exist_ok=True)
     state = directory / f"{job['repo']}-{job['number']}"
-    data = json.loads(state.read_bytes()) if state.exists() else {}
-    if data.get("head") != job["head"] or data.get("base") != job["base"]:
-        data = {"head": job["head"], "base": job["base"], "attempts": 0}
-    if "result" in data:
-        return data["result"]
-    if data["attempts"] >= 2 and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
-        print("Two attempts failed. Dispatch the workflow manually to retry.")
+    ledger = state.with_suffix(".history")
+    previous = json.loads(ledger.read_bytes()) if ledger.exists() else {}
+    pending = json.loads(state.read_bytes()) if state.exists() else {}
+    head, base = job["head"], job["base"]
+    history = previous.get("history", [])
+    turns = attempts(previous, pending)
+    if "attempted" not in previous and (pending or job.get("missing_history")):
+        previous["attempted"] = turns
+        previous["blocked"] = bool(job.get("missing_history"))
+        save(ledger, previous)
+    if pending.get("head") == head and pending.get("base") == base and "result" in pending:
+        return pending["result"]
+    if head in turns or previous.get("baseline_head") == head:
         return None
 
-    data["attempts"] += 1
-    save(state, data)
-    result = review({k: job[k] for k in ("repo", "base", "head")})
-    validate(result)
-    data["result"] = result
-    save(state, data)
+    request = {"repo": job["repo"], "base": base, "head": head}
+    if len(turns) >= MAX_TURNS or (turns and not history) or previous.get("blocked"):
+        request["baseline_only"] = True
+    else:
+        if history:
+            request["previous"] = history[-1]["head"]
+        previous["attempted"] = [*turns, head]
+        save(ledger, previous)
+        print(f"Reviewing {state.name} turn {len(turns) + 1} at {head}", flush=True)
+
+    result = review(request)
+    if not result.get("baseline_only"):
+        validate(result)
+        if "previous" in request:
+            result["previous"] = request["previous"]
+    save(state, {"head": head, "base": base, "result": result})
     return result
 
 
@@ -110,7 +142,8 @@ def process(repo, pr):
     number, head, base = pr["number"], pr["head"]["sha"], pr["base"]["sha"]
     marker = f"<!-- ocr-v1 {repo} {number} {head} -->"
     path = f"{root}/issues/{number}/comments"
-    if not eligible(root, pr, list(pages(path)), marker):
+    comments = list(pages(path))
+    if not eligible(root, pr, comments, marker):
         return
 
     def latest():
@@ -120,11 +153,13 @@ def process(repo, pr):
         comments = list(pages(path))
         return comments if eligible(root, current, comments, marker) else None
 
-    print(f"Reviewing {repo} #{number} at {head}", flush=True)
     directory = Path.home() / ".ocr-pending"
     state = directory / f"{repo}-{number}.history"
-    previous = json.loads(state.read_bytes()) if state.exists() else {}
     job = {"repo": repo, "number": number, "base": base, "head": head, "marker": marker}
+    job["missing_history"] = not state.exists() and any(
+        c["user"]["login"] == "example-owner" and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
+        for c in comments
+    )
     try:
         result = review_once(job, directory)
         if result is None:
@@ -133,13 +168,19 @@ def process(repo, pr):
             return
         state_name, description = baseline_status(result.get("baseline", {}))
         status(api, root, head, state_name, description, context="OCR / baseline")
+        previous = json.loads(state.read_bytes()) if state.exists() else {}
+        if result.get("baseline_only"):
+            previous["baseline_head"] = head
+            save(state, previous)
+            (directory / f"{repo}-{number}").unlink(missing_ok=True)
+            return
         issues = classify(result, previous)
         history = previous.get("history", [])[-29:] + [
-            {"head": head, "count": len(issues), "verdict": verdict(result)}
+            {"head": head, "count": len(result["comments"]), "verdict": verdict(result)}
         ]
         link = publish(api, pages, job, result, history, latest)
         if link:
-            save(state, {"history": history, "issues": issues})
+            save(state, {**previous, "history": history, "issues": issues})
             (directory / f"{repo}-{number}").unlink(missing_ok=True)
             status(
                 api,
@@ -147,7 +188,7 @@ def process(repo, pr):
                 head,
                 "success",
                 f"{verdict(result)} · {result['files']} reviewed · "
-                f"{result['excluded']} excluded · {len(issues)} findings",
+                f"{result['excluded']} excluded · {len(result['comments'])} findings",
                 link,
             )
     except Exception:
@@ -162,7 +203,11 @@ def main():
         if not result.get("analysis") or not result["comments"]:
             raise RuntimeError("Smoke review missed the regression or analysis")
         print(
-            "Smoke review complete.", result["files"], "files,", len(result["comments"]), "findings"
+            "Smoke review complete.",
+            result["files"],
+            "files,",
+            len(result["comments"]),
+            "findings",
         )
         return
     if api("user")["login"] != "example-owner":
@@ -174,7 +219,12 @@ def main():
                 try:
                     process(repo, pr)
                 except SCAN_ERRORS as error:
-                    print(repo, pr["number"], type(error).__name__, getattr(error, "code", ""))
+                    print(
+                        repo,
+                        pr["number"],
+                        type(error).__name__,
+                        getattr(error, "code", ""),
+                    )
                     failed = True
         except SCAN_ERRORS as error:
             print(repo, type(error).__name__, getattr(error, "code", ""))

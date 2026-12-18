@@ -27,6 +27,8 @@ def classify(result, previous):
     current = result.get("comments", [])
     old = previous.get("issues", {})
     issues = {}
+    if result.get("previous"):
+        current = result["comments"] = [f for f in current if key(f) not in old]
     for f in current:
         identity = key(f)
         while identity in issues:
@@ -34,6 +36,9 @@ def classify(result, previous):
         f["id"] = identity
         f["state"] = "Recurring" if identity in old else "New"
         issues[identity] = {k: f[k] for k in ("path", "start_line", "content", "severity")}
+    if result.get("previous"):
+        result["absent"] = []
+        return {**old, **issues}
     result["absent"] = [old[k] for k in old if k not in issues]
     return issues
 
@@ -41,14 +46,25 @@ def classify(result, previous):
 def verdict(r):
     if r.get("skipped"):
         return "No supported files"
-    if any(f["severity"].lower() in {"critical", "high", "blocker"} for f in r["comments"]):
+    if r.get("previous"):
+        return "New blockers in follow-up" if r["comments"] else "No new blockers in follow-up"
+    if any(
+        f["severity"].lower() in {"critical", "high", "blocker", "major"} for f in r["comments"]
+    ):
         return "High-priority findings"
     return "Findings to review" if r["comments"] else "No findings reported"
+
+
+def scope(r, head):
+    if r.get("previous"):
+        return f"Final review (2/2) · {r['previous'][:12]}..{head[:12]} only. Earlier findings were not rechecked."
+    return "Initial review · One follow-up available on new commits."
 
 
 def summary(marker, head, r, link=None, inline=True):
     lines = [
         marker,
+        scope(r, head),
         f"### Open Code Review · {verdict(r)}",
         f"`{head[:12]}` · {r.get('files', 0)} reviewed · {r['excluded']} excluded",
     ]
@@ -66,7 +82,7 @@ def summary(marker, head, r, link=None, inline=True):
             )
         if r.get("analysis"):
             lines.append(block(r["analysis"].split("\n\n")[0][:550]))
-        else:
+        elif not r.get("previous"):
             lines.append("Behavior analysis unavailable. Findings are independent of this step.")
     if link:
         lines.append(f"[Open the review artifact]({link})")
@@ -161,7 +177,8 @@ tr:first-child{font-weight:bold}.edge{display:grid;grid-template-columns:1fr 30p
         f'<h1 class="{priority}">{verdict(r)}</h1>',
         f"{r.get('files', 0)} files reviewed · {r['excluded']} excluded · {len(comments)} findings</header>",
     ]
-    if not skipped:
+    output.append(f"<p>{html(scope(r, head))}</p>")
+    if not skipped and not r.get("previous"):
         output.append(f"<section>{prose(analysis[:24000])}</section>")
     if r.get("impact"):
         output.append(
