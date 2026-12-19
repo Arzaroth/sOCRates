@@ -38,7 +38,7 @@ protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
 The current pins come from Arzaroth/skills commit
-`074beb5360cc533e79bd974afbd54c253149a78a`. Review the template diff and tests in that
+`74120ae1d21a2dcd44ec2901bd9bf750cecfaa80`. Review the template diff and tests in that
 repository first. From a clean checkout of the approved commit generate a
 fresh copy with `python3 -B skills/new-repo/scripts/baseline.py <empty-directory> --apply`.
 For every path in the generated manifest and the manifest itself, record the
