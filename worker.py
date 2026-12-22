@@ -12,10 +12,21 @@ from overview import summarize
 from policy import REPOS, baseline_entries
 
 TOKEN_BUDGET = 540000
+FOLLOWUP_TOKEN_BUDGET = 90000
 
 
-def completed_review(run):
-    result = json.loads(run.stdout)
+class ReviewError(RuntimeError):
+    def __init__(self, reason, **facts):
+        super().__init__(reason)
+        self.report = {"reason": reason, **facts}
+
+
+def completed_review(run, budget):
+    try:
+        result = json.loads(run.stdout)
+    except ValueError:
+        print(f"OCR failed exit={run.returncode} without a report", flush=True)
+        raise ReviewError("failed") from None
     manifest = result.get("manifest") or {}
     coverage = manifest.get("coverage") or {}
     tokens = (result.get("summary") or {}).get("total_tokens", 0)
@@ -32,13 +43,17 @@ def completed_review(run):
         or done != selected
         or failed
     ):
-        reason = "budget" if tokens >= TOKEN_BUDGET else "incomplete"
+        reason = (
+            "budget" if tokens >= budget else "incomplete" if tokens else "unavailable"
+        )
         print(
-            f"OCR {reason} exit={run.returncode} tokens={tokens} "
+            f"OCR {reason} exit={run.returncode} tokens={tokens} budget={budget} "
             f"selected={selected} done={done} failed={failed}",
             flush=True,
         )
-        raise RuntimeError("Review did not complete")
+        raise ReviewError(
+            reason, tokens=tokens, budget=budget, selected=selected, done=done
+        )
     return result, coverage
 
 
@@ -261,27 +276,31 @@ def review(job, home):
             "failed": 0,
             "excluded": preview["excluded_count"],
         }
-    run = subprocess.run(
-        command
-        + [
-            "--effort",
-            "low",
-            "--max-tools",
-            "50",
-            "--concurrency",
-            "1",
-            "--timeout",
-            "8",
-            "--max-tokens-budget",
-            str(90000 if previous else TOKEN_BUDGET),
-        ],
-        cwd=repo,
-        env=env,
-        timeout=540,
-        check=False,
-        capture_output=True,
-    )
-    result, coverage = completed_review(run)
+    budget = FOLLOWUP_TOKEN_BUDGET if previous else TOKEN_BUDGET
+    try:
+        run = subprocess.run(
+            command
+            + [
+                "--effort",
+                "low",
+                "--max-tools",
+                "50",
+                "--concurrency",
+                "1",
+                "--timeout",
+                "8",
+                "--max-tokens-budget",
+                str(budget),
+            ],
+            cwd=repo,
+            env=env,
+            timeout=540,
+            check=False,
+            capture_output=True,
+        )
+    except subprocess.TimeoutExpired:
+        raise ReviewError("timeout") from None
+    result, coverage = completed_review(run, budget)
     comments = scoped_comments(
         git, base, head, preview["files"], result.get("comments") or [], bool(previous)
     )
@@ -315,10 +334,14 @@ class Handler(BaseHTTPRequestHandler):
             RuntimeError,
             subprocess.SubprocessError,
         ) as error:
-            print("Review failed", type(error).__name__, flush=True)
-            self.send_error(502, "Review failed")
+            report = getattr(error, "report", {"reason": "failed"})
+            print("Review failed", type(error).__name__, report["reason"], flush=True)
+            self.reply(502, json.dumps(report).encode())
             return
-        self.send_response(200)
+        self.reply(200, response)
+
+    def reply(self, code, response):
+        self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(response)))
         self.end_headers()

@@ -4,7 +4,12 @@ from io import StringIO
 from subprocess import CompletedProcess
 from unittest import TestCase
 
-from worker import TOKEN_BUDGET, completed_review
+from worker import (
+    FOLLOWUP_TOKEN_BUDGET,
+    TOKEN_BUDGET,
+    ReviewError,
+    completed_review,
+)
 
 
 class WorkerTests(TestCase):
@@ -22,7 +27,8 @@ class WorkerTests(TestCase):
         result = self.result()
         run = CompletedProcess([], 0, json.dumps(result))
         self.assertEqual(
-            completed_review(run), (result, result["manifest"]["coverage"])
+            completed_review(run, TOKEN_BUDGET),
+            (result, result["manifest"]["coverage"]),
         )
 
     def test_partial_budget_exit_zero_is_not_success(self):
@@ -30,8 +36,9 @@ class WorkerTests(TestCase):
         result["status"] = "partial"
         result["summary"]["total_tokens"] = TOKEN_BUDGET + 123
         output = StringIO()
-        with redirect_stdout(output), self.assertRaises(RuntimeError):
-            completed_review(CompletedProcess([], 0, json.dumps(result)))
+        with redirect_stdout(output), self.assertRaises(ReviewError) as failure:
+            completed_review(CompletedProcess([], 0, json.dumps(result)), TOKEN_BUDGET)
+        self.assertEqual(failure.exception.report["reason"], "budget")
         self.assertIn("OCR budget exit=0", output.getvalue())
         self.assertIn("selected=2 done=1 failed=1", output.getvalue())
         self.assertNotIn("private text", output.getvalue())
@@ -49,7 +56,30 @@ class WorkerTests(TestCase):
                 redirect_stdout(StringIO()),
                 self.assertRaises(RuntimeError),
             ):
-                completed_review(CompletedProcess([], code, json.dumps(result)))
+                completed_review(
+                    CompletedProcess([], code, json.dumps(result)), TOKEN_BUDGET
+                )
+
+    def reason(self, stdout, budget=TOKEN_BUDGET):
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(ReviewError) as failure:
+            completed_review(CompletedProcess([], 1, stdout), budget)
+        self.assertNotIn("private text", output.getvalue())
+        return failure.exception.report["reason"]
+
+    def test_followup_failures_use_their_own_budget(self):
+        result = self.result(reused=[], failed=[2])
+        result["summary"]["total_tokens"] = FOLLOWUP_TOKEN_BUDGET
+        self.assertEqual(
+            self.reason(json.dumps(result), FOLLOWUP_TOKEN_BUDGET), "budget"
+        )
+        self.assertEqual(self.reason(json.dumps(result)), "incomplete")
+
+    def test_backend_without_any_response_is_not_a_budget_failure(self):
+        result = self.result(completed=[], reused=[], failed=[1, 2])
+        result.update(status="failed", summary={"total_tokens": 0})
+        self.assertEqual(self.reason(json.dumps(result)), "unavailable")
+        self.assertEqual(self.reason("private text"), "failed")
 
     def test_delta_scope_and_untrusted_output(self):
         from worker import scoped_comments
