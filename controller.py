@@ -3,6 +3,7 @@ import re
 import sys
 from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from app_auth import AUTHORS, token
@@ -127,21 +128,38 @@ def review_once(job, directory):
         and "result" in pending
     ):
         return pending["result"]
-    if head in turns or previous.get("baseline_head") == head:
+    retry = (
+        turns == [head]
+        and previous.get("worker_502") == head
+        and not history
+        and not previous.get("blocked")
+    )
+    if previous.get("baseline_head") == head or (head in turns and not retry):
         return None
 
     request = {"repo": job["repo"], "base": base, "head": head}
-    if len(turns) >= MAX_TURNS or (turns and not history) or previous.get("blocked"):
+    if (
+        len(turns) >= MAX_TURNS
+        or (turns and not history and not retry)
+        or previous.get("blocked")
+    ):
         request["baseline_only"] = True
         request["evidence_only"] = True
     else:
         if history:
             request["previous"] = history[-1]["head"]
+        previous.pop("worker_502", None)
         previous["attempted"] = [*turns, head]
         save(ledger, previous)
         print(f"Reviewing {state.name} turn {len(turns) + 1} at {head}", flush=True)
 
-    result = review(request)
+    try:
+        result = review(request)
+    except HTTPError as error:
+        if error.code == 502 and not turns and not request.get("baseline_only"):
+            previous["worker_502"] = head
+            save(ledger, previous)
+        raise
     if not result.get("baseline_only"):
         validate(result)
         if "previous" in request:
