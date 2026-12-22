@@ -59,6 +59,28 @@ def review(job):
         raise
 
 
+MENTION = "@example-legacy"
+
+
+def commanded(root, pr, comments):
+    command = f"{MENTION} review {pr['head']['sha']}"
+    for c in comments:
+        user = c["user"]["login"]
+        if c["body"].strip() != command or not re.fullmatch("[a-zA-Z0-9-]+", user):
+            continue
+        if user == "example-owner":
+            return True
+        access = api(f"{root}/collaborators/{user}/permission")
+        if access["permission"] in {"admin", "maintain", "write"}:
+            return True
+    return False
+
+
+def skipped(root, pr, comments):
+    lines = (line.rstrip() for line in (pr.get("body") or "").splitlines())
+    return f"{MENTION} skip" in lines and not commanded(root, pr, comments)
+
+
 def eligible(root, pr, comments, marker):
     if pr["state"] != "open":
         return False
@@ -77,17 +99,7 @@ def eligible(root, pr, comments, marker):
         }
     ):
         return True
-    command = "/open-code-review " + pr["head"]["sha"]
-    for c in comments:
-        user = c["user"]["login"]
-        if c["body"].strip() != command or not re.fullmatch("[a-zA-Z0-9-]+", user):
-            continue
-        if user == "example-owner":
-            return True
-        access = api(f"{root}/collaborators/{user}/permission")
-        if access["permission"] in {"admin", "maintain", "write"}:
-            return True
-    return False
+    return commanded(root, pr, comments)
 
 
 def validate(result):
@@ -142,11 +154,15 @@ def review_once(job, directory):
         and not history
         and not previous.get("blocked")
     )
-    if (
-        previous.get("baseline_head") == head
-        or previous.get("too_large") == [head, base]
-        or (head in turns and not retry)
-    ):
+    if job.get("skip"):
+        done = previous.get("skipped") == head
+    else:
+        done = (
+            previous.get("baseline_head") == head
+            or previous.get("too_large") == [head, base]
+            or (head in turns and not retry)
+        )
+    if done:
         return None
 
     unspent = {**previous, "attempted": turns}
@@ -155,6 +171,7 @@ def review_once(job, directory):
         len(turns) >= MAX_TURNS
         or (turns and not history and not retry)
         or previous.get("blocked")
+        or job.get("skip")
     ):
         request["baseline_only"] = True
         request["evidence_only"] = True
@@ -179,6 +196,8 @@ def review_once(job, directory):
         validate(result)
         if "previous" in request:
             result["previous"] = request["previous"]
+    if job.get("skip"):
+        return {**result, "skip": True}
     save(state, {"head": head, "base": base, "result": result})
     return result
 
@@ -220,11 +239,15 @@ def process(repo, pr):
         decline(saved["notice"]["report"], saved["notice"]["retry"])
         save(state, {k: v for k, v in saved.items() if k != "notice"})
 
+    job["skip"] = skipped(root, pr, comments)
     try:
         result = review_once(job, directory)
     except Exception as error:
+        if job["skip"]:
+            raise
         try:
             saved = json.loads(state.read_bytes()) if state.exists() else {}
+            saved.pop("skipped", None)
             saved["notice"] = {
                 "head": head,
                 "report": getattr(error, "report", {"reason": "failed"}),
@@ -240,8 +263,13 @@ def process(repo, pr):
         if result is None:
             if previous.get("notice", {}).get("head") == head:
                 announce(previous)
+            if previous.get("skipped") == head and not job["skip"]:
+                status(api, root, head, "error", "Not reviewed · No attempts remain")
+                del previous["skipped"]
+                save(state, previous)
             return
         previous.pop("notice", None)
+        previous.pop("skipped", None)
         if latest() is None:
             return
         state_name, description = baseline_status(result.get("baseline", {}))
@@ -266,7 +294,14 @@ def process(repo, pr):
                     publish(api, pages, job, result, [], latest)
                 except SCAN_ERRORS as error:
                     print("Evidence unavailable", repo, number, type(error).__name__)
-            previous["baseline_head"] = head
+            if result.get("skip"):
+                status(api, root, head, "success", "Skipped by the PR description")
+                body = f"`{head[:12]}` · Model review skipped by the PR description."
+                post_notice(api, repo, number, comments, body, create=False)
+                previous["skipped"] = head
+                previous.pop("too_large", None)
+            else:
+                previous["baseline_head"] = head
             save(state, previous)
             (directory / f"{repo}-{number}").unlink(missing_ok=True)
             return
