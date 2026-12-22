@@ -429,6 +429,103 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(controller.review({"repo": "demo"}), {"files": 1})
             server.shutdown()
 
+    def skip(self, body="Rollout.\r\n\r\n@example-legacy skip\r\n"):
+        self.pr.update(author_association="OWNER", body=body)
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_skip_runs_the_baseline_without_an_attempt(self, api, review, pages):
+        self.skip()
+        api.return_value = self.pr
+        review.side_effect = lambda job: (
+            {"baseline_only": True, "baseline": {}}
+            if job.get("baseline_only")
+            else dict(self.result)
+        )
+        process("demo", self.pr)
+        process("demo", self.pr)
+        review.assert_called_once()
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+        self.assertEqual(self.reviews(api), ["Skipped by the PR description"])
+        self.assertFalse(self.notices(api))
+        self.assertFalse(self.ledger().get("attempted"))
+
+        self.skip("")
+        process("demo", self.pr)
+        self.assertNotIn("baseline_only", review.call_args.args[0])
+        self.assertEqual(self.ledger()["attempted"], [self.sha])
+
+    @patch("controller.pages")
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_maintainer_command_overrides_a_skip(self, api, review, pages):
+        self.skip()
+        api.return_value = self.pr
+        pages.return_value = [self.owner]
+        review.return_value = dict(self.result)
+        process("demo", self.pr)
+        self.assertNotIn("baseline_only", review.call_args.args[0])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_only_a_standalone_line_skips(self, api, review, pages):
+        api.return_value = self.pr
+        review.side_effect = lambda job: dict(self.result)
+        for body in (
+            None,
+            "> @example-legacy skip",
+            "Use `@example-legacy skip` here",
+            "@example-legacy skip this",
+            "    @example-legacy skip",
+        ):
+            with self.subTest(body=body):
+                self.skip(body)
+                self.pr["number"] += 1
+                process("demo", self.pr)
+                self.assertNotIn("baseline_only", review.call_args.args[0])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_skip_clears_an_oversized_or_failed_head(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        baseline = {"baseline_only": True, "baseline": {}}
+        for first, restored in (
+            (self.oversized(), "Not reviewed · 64 reviewable files, limit 30"),
+            (TimeoutError(), "Not reviewed · No attempts remain"),
+        ):
+            with self.subTest(first=first):
+                self.pr["number"] += 1
+                self.skip("")
+                review.side_effect = [first, baseline, self.oversized()]
+                if isinstance(first, Exception):
+                    with self.assertRaises(TimeoutError):
+                        process("demo", self.pr)
+                else:
+                    process("demo", self.pr)
+                self.skip()
+                process("demo", self.pr)
+                self.assertEqual(self.reviews(api)[-1], "Skipped by the PR description")
+                self.skip("")
+                process("demo", self.pr)
+                self.assertEqual(self.reviews(api)[-1], restored)
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_failed_baseline_on_a_skipped_head_is_tried_again(self, api, review, pages):
+        self.skip()
+        api.return_value = self.pr
+        review.side_effect = [self.outage(), {"baseline_only": True, "baseline": {}}]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        self.assertFalse(self.reviews(api))
+        process("demo", self.pr)
+        self.assertEqual(self.reviews(api), ["Skipped by the PR description"])
+
     def ledger(self):
         path = Path.home() / ".ocr-pending" / "demo-7.history"
         return json.loads(path.read_bytes())

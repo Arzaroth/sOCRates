@@ -8,7 +8,15 @@ Owners, members and collaborators are eligible automatically. For everyone else,
 @example-legacy review <full 40-character head SHA>
 ```
 
-A maintainer can use that same command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as example-legacy[bot]. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.
+Put this on its own line in the PR description to skip the model review. It costs no attempt.
+
+```text
+@example-legacy skip
+```
+
+The publisher still runs the Git-only baseline check and sets `OCR / review` to `success` with "Skipped by the PR description". That is not a review result. Remove the line to make the current head eligible again. A review command for the exact head takes priority over a skip. Quoted, indented or inline text does not count.
+
+A maintainer can use the review command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as example-legacy[bot]. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.
 
 If the worker returns HTTP 502 on the first review, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
 
