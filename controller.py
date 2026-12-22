@@ -9,8 +9,8 @@ from urllib.request import Request, urlopen
 from app_auth import AUTHORS, token
 from comparison import publish_comparison
 from policy import REPOS, baseline_status
-from publish import publish, status
-from report import classify, verdict
+from publish import post_notice, publish, status
+from report import classify, failure, notice, verdict
 
 SCAN_ERRORS = (OSError, HTTPException, LookupError, TypeError, ValueError, RuntimeError)
 
@@ -47,8 +47,16 @@ def review(job):
         data=json.dumps(job).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urlopen(req, timeout=1200) as response:
-        return json.load(response)
+    try:
+        with urlopen(req, timeout=1200) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if error.code == 502:
+            try:
+                error.report = failure(error.read(4096))
+            except (OSError, HTTPException):
+                error.report = {"reason": "failed"}
+        raise
 
 
 def eligible(root, pr, comments, marker):
@@ -134,9 +142,14 @@ def review_once(job, directory):
         and not history
         and not previous.get("blocked")
     )
-    if previous.get("baseline_head") == head or (head in turns and not retry):
+    if (
+        previous.get("baseline_head") == head
+        or previous.get("too_large") == [head, base]
+        or (head in turns and not retry)
+    ):
         return None
 
+    unspent = {**previous, "attempted": turns}
     request = {"repo": job["repo"], "base": base, "head": head}
     if (
         len(turns) >= MAX_TURNS
@@ -160,7 +173,9 @@ def review_once(job, directory):
             previous["worker_502"] = head
             save(ledger, previous)
         raise
-    if not result.get("baseline_only"):
+    if result.get("too_large"):
+        save(ledger, unspent)
+    elif not result.get("baseline_only"):
         validate(result)
         if "previous" in request:
             result["previous"] = request["previous"]
@@ -192,16 +207,60 @@ def process(repo, pr):
         and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
         for c in comments
     )
+
+    def decline(report, retry=False):
+        current = latest()
+        if current is None:
+            return
+        description, body = notice(head, report, retry)
+        status(api, root, head, "error", description)
+        post_notice(api, repo, number, current, body)
+
+    def announce(saved):
+        decline(saved["notice"]["report"], saved["notice"]["retry"])
+        save(state, {k: v for k, v in saved.items() if k != "notice"})
+
     try:
         result = review_once(job, directory)
+    except Exception as error:
+        try:
+            saved = json.loads(state.read_bytes()) if state.exists() else {}
+            saved["notice"] = {
+                "head": head,
+                "report": getattr(error, "report", {"reason": "failed"}),
+                "retry": saved.get("worker_502") == head,
+            }
+            save(state, saved)
+            announce(saved)
+        except SCAN_ERRORS as problem:
+            print("Notice unavailable", repo, number, type(problem).__name__)
+        raise
+    try:
+        previous = json.loads(state.read_bytes()) if state.exists() else {}
         if result is None:
+            if previous.get("notice", {}).get("head") == head:
+                announce(previous)
             return
+        previous.pop("notice", None)
         if latest() is None:
             return
         state_name, description = baseline_status(result.get("baseline", {}))
         status(api, root, head, state_name, description, context="OCR / baseline")
-        previous = json.loads(state.read_bytes()) if state.exists() else {}
+        if result.get("too_large"):
+            decline(
+                {
+                    "reason": "too_large",
+                    "reviewable": int(result["reviewable"]),
+                    "limit": int(result["limit"]),
+                }
+            )
+            previous["too_large"] = [head, base]
+            save(state, previous)
+            (directory / f"{repo}-{number}").unlink(missing_ok=True)
+            return
         if result.get("baseline_only"):
+            if result.get("reason") == "range":
+                decline({"reason": "range"})
             if result.get("evidence_only"):
                 try:
                     publish(api, pages, job, result, [], latest)
@@ -228,8 +287,19 @@ def process(repo, pr):
                 f"{result['excluded']} excluded · {len(result['comments'])} findings",
                 link,
             )
+            try:
+                body = f"Superseded by the review of `{head[:12]}`."
+                post_notice(api, repo, number, comments, body, create=False)
+            except SCAN_ERRORS as error:
+                print("Notice unavailable", repo, number, type(error).__name__)
     except Exception:
-        status(api, root, head, "error", "Review or publication incomplete")
+        status(
+            api,
+            root,
+            head,
+            "error",
+            "Review or publication incomplete",
+        )
         raise
 
 

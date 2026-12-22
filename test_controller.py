@@ -7,7 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from controller import eligible, process, review_once, validate
-from report import summary
+from report import failure, notice, summary
 
 
 class PolicyTests(unittest.TestCase):
@@ -237,6 +237,245 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(
             all(c.args[0].get("baseline_only") for c in review.call_args_list)
         )
+
+    def oversized(self):
+        return {"too_large": True, "reviewable": 64, "limit": 30, "baseline": {}}
+
+    def reviews(self, api):
+        return [
+            c.args[1]["description"]
+            for c in api.call_args_list
+            if len(c.args) > 1 and c.args[1].get("context") == "OCR / review"
+        ]
+
+    def notices(self, api):
+        return [
+            c.args[1]["body"]
+            for c in api.call_args_list
+            if len(c.args) > 1
+            and c.args[1].get("body", "").startswith("<!-- ocr-notice-v1 demo 7 -->")
+        ]
+
+    def outage(self, **report):
+        error = HTTPError("http://worker", 502, "Review failed", {}, None)
+        error.report = {"reason": "unavailable", **report}
+        return error
+
+    @patch("controller.pages")
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_notice_explains_the_failure_and_is_updated_in_place(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = dict(self.pr, number=1)
+        pages.return_value = []
+        budget = {"reason": "budget", "done": 3, "selected": 9}
+        review.side_effect = [self.outage(), self.outage(**budget)]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        first = self.notices(api)[0]
+        self.assertIn("The model backend did not respond", first)
+        self.assertIn("second and final attempt", first)
+        self.assertFalse(first.startswith("<!-- ocr-v1"))
+
+        api.reset_mock()
+        bot = {"login": "example-legacy[bot]"}
+        pages.return_value = [{"id": 5, "body": first, "user": bot}]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        self.assertIn("after 3 of 9 files", self.notices(api)[0])
+        self.assertIn("No model review attempts remain", self.notices(api)[0])
+        self.assertEqual(
+            [c.args[0] for c in api.call_args_list if c.args[-1] == "PATCH"],
+            ["repos/example-owner/demo/issues/comments/5"],
+        )
+        self.assertEqual(review.call_count, 2)
+
+    @patch("controller.pages")
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_successful_retry_supersedes_the_notice(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = dict(self.pr, number=1)
+        pages.return_value = []
+        review.side_effect = [self.outage(), dict(self.result)]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        bot = {"login": "example-legacy[bot]"}
+        body = self.notices(api)[0]
+        pages.return_value = [{"id": 5, "body": body, "user": bot}]
+        api.reset_mock()
+        process("demo", self.pr)
+        self.assertIn("Superseded", self.notices(api)[0])
+        self.assertTrue(self.reviews(api)[-1].startswith("No findings reported"))
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_rebased_followup_is_explained(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = dict(self.pr, number=1)
+        rebased = {"baseline_only": True, "reason": "range", "baseline": {}}
+        review.side_effect = [dict(self.result), rebased]
+        process("demo", self.pr)
+        self.assertFalse(self.notices(api))
+        self.pr["head"]["sha"] = api.return_value["head"]["sha"] = "b" * 40
+        process("demo", self.pr)
+        self.assertIn("rebased or merged", self.notices(api)[0])
+        self.assertIn("rebased or merged", self.reviews(api)[-1])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_failed_notice_keeps_the_original_error(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.side_effect = TimeoutError
+        review.side_effect = self.outage()
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_final_notice_is_posted_again_after_a_github_error(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.side_effect = [self.outage(), self.outage(reason="timeout")]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        api.side_effect = TimeoutError
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        api.side_effect = None
+        api.reset_mock()
+        process("demo", self.pr)
+        self.assertIn("ran out of time", self.notices(api)[0])
+        self.assertIn("No model review attempts remain", self.notices(api)[0])
+        self.assertEqual(review.call_count, 2)
+        self.assertNotIn("notice", self.ledger())
+        api.reset_mock()
+        process("demo", self.pr)
+        api.assert_not_called()
+
+    def test_untrusted_failure_report(self):
+        good = {"reason": "budget", "done": 1, "selected": 2, "tokens": 9}
+        self.assertEqual(failure(json.dumps(good)), good)
+        for body in (
+            b"",
+            b"<html>",
+            b"[]",
+            b'"budget"',
+            json.dumps({"reason": "other"}),
+            json.dumps({"reason": ["budget"]}),
+            json.dumps({"reason": "budget"}),
+            json.dumps(dict(good, done="@coderabbitai review")),
+            json.dumps(dict(good, note="private text")),
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(failure(body), {"reason": "failed"})
+        for reason in ("unavailable", "timeout", "range", "failed"):
+            description, body = notice(self.sha, {"reason": reason})
+            self.assertLess(len(description), 140)
+            self.assertIn("Not reviewed", body)
+
+    def test_worker_reason_survives_the_http_boundary(self):
+        from contextlib import redirect_stdout
+        from http.server import HTTPServer
+        from io import StringIO
+        from threading import Thread
+        from urllib.request import urlopen
+
+        import controller
+        from worker import Handler, ReviewError
+
+        def send(request, timeout):
+            request.full_url = f"http://127.0.0.1:{server.server_port}/review"
+            return urlopen(request, timeout=5)
+
+        report = {"tokens": 7, "budget": 6, "selected": 2, "done": 1}
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            with (
+                patch("controller.urlopen", side_effect=send),
+                patch("worker.review") as review,
+                patch.object(Handler, "log_message"),
+                redirect_stdout(StringIO()),
+            ):
+                for error, expected in (
+                    (ReviewError("budget", **report), {"reason": "budget", **report}),
+                    (ValueError("private text"), {"reason": "failed"}),
+                ):
+                    review.side_effect = error
+                    with self.assertRaises(HTTPError) as caught:
+                        controller.review({"repo": "demo"})
+                    self.assertEqual(caught.exception.code, 502)
+                    self.assertEqual(caught.exception.report, expected)
+                    caught.exception.close()
+                review.side_effect = None
+                review.return_value = {"files": 1}
+                self.assertEqual(controller.review({"repo": "demo"}), {"files": 1})
+            server.shutdown()
+
+    def ledger(self):
+        path = Path.home() / ".ocr-pending" / "demo-7.history"
+        return json.loads(path.read_bytes())
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_oversized_change_costs_no_attempt(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.return_value = self.oversized()
+        process("demo", self.pr)
+        process("demo", self.pr)
+        review.assert_called_once()
+        self.assertEqual(self.ledger()["attempted"], [])
+        self.assertNotIn("history", self.ledger())
+        self.assertEqual(
+            self.reviews(api), ["Not reviewed · 64 reviewable files, limit 30"]
+        )
+        self.assertIn("No review attempt was used", self.notices(api)[0])
+
+        review.side_effect = lambda job: dict(self.result)
+        self.pr["head"]["sha"] = "b" * 40
+        process("demo", self.pr)
+        self.assertNotIn("previous", review.call_args.args[0])
+        self.assertEqual(self.ledger()["attempted"], ["b" * 40])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_oversized_change_is_measured_again_after_a_base_change(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.return_value = self.oversized()
+        process("demo", self.pr)
+        self.pr["base"]["sha"] = "e" * 40
+        review.return_value = dict(self.result)
+        process("demo", self.pr)
+        self.assertEqual(self.ledger()["attempted"], [self.sha])
+
+    @patch("controller.review")
+    def test_oversized_retry_and_failed_publication_keep_the_attempts(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home() / ".ocr-pending"
+        review.return_value = self.oversized()
+        for _ in range(2):
+            self.assertEqual(review_once(job, directory), self.oversized())
+        review.assert_called_once()
+        self.assertEqual(self.ledger()["attempted"], [])
+
+        before = {"attempted": [self.sha], "worker_502": self.sha}
+        (directory / "demo-7").unlink()
+        (directory / "demo-7.history").write_text(json.dumps(before))
+        review_once(job, directory)
+        self.assertEqual(self.ledger(), before)
 
     def test_draft(self):
         self.pr.update(draft=True, author_association="OWNER")

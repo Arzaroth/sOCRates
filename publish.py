@@ -162,6 +162,25 @@ def publish(api, pages, job, result, history, latest):
     return link or url
 
 
+def post_notice(api, repo, number, comments, body, create=True):
+    marker = f"<!-- ocr-notice-v1 {repo} {number} -->"
+    body = f"{marker}\n\n{body}"
+    root = f"repos/example-owner/{repo}/issues"
+    previous = next(
+        (
+            c
+            for c in comments
+            if c["user"]["login"] == BOT and c["body"].startswith(marker)
+        ),
+        None,
+    )
+    if previous:
+        if previous["body"] != body:
+            api(f"{root}/comments/{int(previous['id'])}", {"body": body}, "PATCH")
+    elif create:
+        api(f"{root}/{number}/comments", {"body": body})
+
+
 def durations(rows):
     from datetime import datetime
 

@@ -12,11 +12,25 @@ A maintainer can use that same command on a draft. A general dispatch never over
 
 If the worker returns HTTP 502 on the first review, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
 
+The worker declines a range with more than 30 reviewable files before any model call. The limit is `MAX_FILES` in `worker.py` and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
+
 Older ledgers only recorded attempted SHAs. An attempted SHA alone cannot establish a worker 502. Preserve the attempt count and leave unclassified failures spent.
 
 The first review starts at the merge base. After a published first review, the final review covers only the previous published head through the new head. The reviewer gets fixed scope instructions from the worker. Treat all output as untrusted. Repository code is never checked out or executed. The worker keeps at most one finding per added line of a selected file, drops suggested patches and excludes low severity. The final pass keeps only high or greater severity and suppresses repeat findings. Verify prior issues separately. No automatic fixes, approvals, or merges.
 
 ## Reading a review
+
+When a review does not run, the publisher posts the reason in one notice comment per PR and in the `OCR / review` status, which gets the `error` state. The notice says whether an attempt remains. It is not a review. It uses the `ocr-notice-v1` marker, so it never counts as a report for that head. A later successful review marks it as superseded. If GitHub rejects the notice, the ledger keeps it for the next scan.
+
+| Notice | Cause |
+| --- | --- |
+| `N reviewable files, limit 30` | The range is too large. No attempt was used. |
+| `Token budget used up` | OCR reached its token budget before finishing every file. |
+| `Only N of M files completed` | OCR stopped early for another reason. |
+| `The model backend did not respond` | OCR received no tokens. Check `remuda-serve.service`. |
+| `The review ran out of time` | OCR passed the worker's nine-minute limit. |
+| `The branch was rebased or merged` | The final review has no safe range. The attempt stays spent. |
+| `The review worker failed` | Anything else. Check the worker logs. |
 
 The publisher updates one PR summary and one `ocr-review` HTML artifact associated with the reviewed commit. Enable Pull Request Artifacts in GitHub Feature Preview to see it. Reviewers without the preview can use the summary and inline discussions. A GitHub rejection of the artifact or inline locations falls back to the comment.
 
@@ -24,7 +38,7 @@ New findings on added lines get a single COMMENT review with up to 20 threads. N
 
 The `OCR / review` status describes successful publication or a review error. It is advisory. Read the finding count, exclusions and verification section before making a merge decision. CI results are a snapshot. Brain checks compare mapped paths on the base and head and flag pages for review.
 
-OCR runs on Git objects with a 540,000 token initial budget and a 90,000 token follow-up budget. It checks the budget between model rounds. Incomplete runs log the exit code, token count and coverage counts without printing source snippets or model output. Only the initial review makes a separate Codex call. It receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
+OCR runs on Git objects with a 540,000 token initial budget and a 270,000 token follow-up budget. It checks the budget between model rounds. Incomplete runs log the reason, exit code, token count, budget and coverage counts without printing source snippets or model output. Only the initial review makes a separate Codex call. It receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
 
 ## Independent baseline check
 
