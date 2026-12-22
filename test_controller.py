@@ -238,6 +238,69 @@ class PolicyTests(unittest.TestCase):
             all(c.args[0].get("baseline_only") for c in review.call_args_list)
         )
 
+    def oversized(self):
+        return {"too_large": True, "reviewable": 64, "limit": 30, "baseline": {}}
+
+    def ledger(self):
+        path = Path.home() / ".ocr-pending" / "demo-7.history"
+        return json.loads(path.read_bytes())
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_oversized_change_costs_no_attempt(self, api, review, pages):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.return_value = self.oversized()
+        process("demo", self.pr)
+        process("demo", self.pr)
+        review.assert_called_once()
+        self.assertEqual(self.ledger()["attempted"], [])
+        self.assertNotIn("history", self.ledger())
+        states = [
+            c.args[1]["state"]
+            for c in api.call_args_list
+            if len(c.args) > 1 and c.args[1].get("context") == "OCR / review"
+        ]
+        self.assertEqual(states, ["error"])
+
+        review.side_effect = lambda job: dict(self.result)
+        self.pr["head"]["sha"] = "b" * 40
+        process("demo", self.pr)
+        self.assertNotIn("previous", review.call_args.args[0])
+        self.assertEqual(self.ledger()["attempted"], ["b" * 40])
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_oversized_change_is_measured_again_after_a_base_change(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.return_value = self.oversized()
+        process("demo", self.pr)
+        self.pr["base"]["sha"] = "e" * 40
+        review.return_value = dict(self.result)
+        process("demo", self.pr)
+        self.assertEqual(self.ledger()["attempted"], [self.sha])
+
+    @patch("controller.review")
+    def test_oversized_retry_and_failed_publication_keep_the_attempts(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home() / ".ocr-pending"
+        review.return_value = self.oversized()
+        for _ in range(2):
+            self.assertEqual(review_once(job, directory), self.oversized())
+        review.assert_called_once()
+        self.assertEqual(self.ledger()["attempted"], [])
+
+        before = {"attempted": [self.sha], "worker_502": self.sha}
+        (directory / "demo-7").unlink()
+        (directory / "demo-7.history").write_text(json.dumps(before))
+        review_once(job, directory)
+        self.assertEqual(self.ledger(), before)
+
     def test_draft(self):
         self.pr.update(draft=True, author_association="OWNER")
         self.assertFalse(self.allowed())

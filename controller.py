@@ -134,9 +134,14 @@ def review_once(job, directory):
         and not history
         and not previous.get("blocked")
     )
-    if previous.get("baseline_head") == head or (head in turns and not retry):
+    if (
+        previous.get("baseline_head") == head
+        or previous.get("too_large") == [head, base]
+        or (head in turns and not retry)
+    ):
         return None
 
+    unspent = {**previous, "attempted": turns}
     request = {"repo": job["repo"], "base": base, "head": head}
     if (
         len(turns) >= MAX_TURNS
@@ -160,7 +165,9 @@ def review_once(job, directory):
             previous["worker_502"] = head
             save(ledger, previous)
         raise
-    if not result.get("baseline_only"):
+    if result.get("too_large"):
+        save(ledger, unspent)
+    elif not result.get("baseline_only"):
         validate(result)
         if "previous" in request:
             result["previous"] = request["previous"]
@@ -201,6 +208,19 @@ def process(repo, pr):
         state_name, description = baseline_status(result.get("baseline", {}))
         status(api, root, head, state_name, description, context="OCR / baseline")
         previous = json.loads(state.read_bytes()) if state.exists() else {}
+        if result.get("too_large"):
+            previous["too_large"] = [head, base]
+            save(state, previous)
+            (directory / f"{repo}-{number}").unlink(missing_ok=True)
+            status(
+                api,
+                root,
+                head,
+                "error",
+                f"Not reviewed · {result['reviewable']} reviewable files, "
+                f"limit {result['limit']}",
+            )
+            return
         if result.get("baseline_only"):
             if result.get("evidence_only"):
                 try:

@@ -11,6 +11,7 @@ from evidence import comparison, evidence, static_comparison
 from overview import summarize
 from policy import REPOS, baseline_entries
 
+MAX_FILES = 30
 TOKEN_BUDGET = 540000
 FOLLOWUP_TOKEN_BUDGET = 270000
 
@@ -217,7 +218,11 @@ def review(job, home):
             return result
         base = review_base(git, base, head, previous)
         if not base:
-            return {"baseline_only": True, "baseline": baseline_entries(git, head)}
+            return {
+                "baseline_only": True,
+                "reason": "range",
+                "baseline": baseline_entries(git, head),
+            }
 
     command = [
         "ocr",
@@ -244,6 +249,13 @@ def review(job, home):
             check=True,
         ).stdout
     )
+    if preview["reviewable_count"] > MAX_FILES:
+        return {
+            "too_large": True,
+            "reviewable": preview["reviewable_count"],
+            "limit": MAX_FILES,
+            "baseline": baseline_entries(git, head),
+        }
     facts = evidence(git, base, head, preview)
     try:
         paths = {f["path"] for f in preview["files"]}

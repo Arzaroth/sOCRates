@@ -6,6 +6,7 @@ from unittest import TestCase
 
 from worker import (
     FOLLOWUP_TOKEN_BUDGET,
+    MAX_FILES,
     TOKEN_BUDGET,
     ReviewError,
     completed_review,
@@ -161,3 +162,65 @@ class WorkerTests(TestCase):
                 ]
             )
             self.assertTrue(all(c.args[0][0] == "git" for c in run.call_args_list))
+
+    def run_review(self, count, answer=None, **job):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from worker import review
+
+        started = []
+
+        def run(command, **_):
+            if command[0] == "git":
+                return CompletedProcess(command, 0, "d" * 40)
+            if "--preview" in command:
+                preview = {"files": [], "reviewable_count": count, "excluded_count": 0}
+                return CompletedProcess(command, 0, json.dumps(preview))
+            started.append(command)
+            if isinstance(answer, Exception):
+                raise answer
+            return CompletedProcess(command, 1, "{}")
+
+        job = {"repo": "demo", "head": "b" * 40, "base": "a" * 40, **job}
+        with (
+            TemporaryDirectory() as home,
+            patch("worker.shutil.copyfile"),
+            patch("worker.subprocess.run", side_effect=run),
+            patch("worker.evidence", return_value={}),
+            patch("worker.comparison", return_value={}),
+            patch("worker.baseline_entries", return_value={"pin": "ok"}),
+            redirect_stdout(StringIO()),
+        ):
+            try:
+                return review(job, Path(home)), started
+            except ReviewError as error:
+                return error.report, started
+
+    def test_file_limit_applies_before_any_model_call(self):
+        result, started = self.run_review(MAX_FILES + 1)
+        self.assertEqual(
+            result,
+            {
+                "too_large": True,
+                "reviewable": MAX_FILES + 1,
+                "limit": MAX_FILES,
+                "baseline": {"pin": "ok"},
+            },
+        )
+        self.assertFalse(started)
+        self.assertEqual(len(self.run_review(MAX_FILES)[1]), 1)
+
+    def test_timeout_and_budget_of_the_model_run(self):
+        from subprocess import TimeoutExpired
+
+        report, started = self.run_review(1, TimeoutExpired("ocr", 540))
+        self.assertEqual(report, {"reason": "timeout"})
+        self.assertEqual(started[0][-1], str(TOKEN_BUDGET))
+
+    def test_rewritten_followup_range_is_named(self):
+        result, started = self.run_review(1, previous="c" * 40)
+        self.assertEqual(result["reason"], "range")
+        self.assertTrue(result["baseline_only"])
+        self.assertFalse(started)
