@@ -9,8 +9,8 @@ from urllib.request import Request, urlopen
 from app_auth import AUTHORS, token
 from comparison import publish_comparison
 from policy import REPOS, baseline_status
-from publish import publish, status
-from report import classify, verdict
+from publish import post_notice, publish, status
+from report import classify, failure, notice, verdict
 
 SCAN_ERRORS = (OSError, HTTPException, LookupError, TypeError, ValueError, RuntimeError)
 
@@ -47,8 +47,16 @@ def review(job):
         data=json.dumps(job).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urlopen(req, timeout=1200) as response:
-        return json.load(response)
+    try:
+        with urlopen(req, timeout=1200) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if error.code == 502:
+            try:
+                error.report = failure(error.read(4096))
+            except (OSError, HTTPException):
+                error.report = {"reason": "failed"}
+        raise
 
 
 def eligible(root, pr, comments, marker):
@@ -199,8 +207,28 @@ def process(repo, pr):
         and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
         for c in comments
     )
+
+    def decline(report, retry=False):
+        current = latest()
+        if current is None:
+            return
+        description, body = notice(head, report, retry)
+        status(api, root, head, "error", description)
+        post_notice(api, repo, number, current, body)
+
     try:
         result = review_once(job, directory)
+    except Exception as error:
+        saved = json.loads(state.read_bytes()) if state.exists() else {}
+        try:
+            decline(
+                getattr(error, "report", {"reason": "failed"}),
+                saved.get("worker_502") == head,
+            )
+        except SCAN_ERRORS as problem:
+            print("Notice unavailable", repo, number, type(problem).__name__)
+        raise
+    try:
         if result is None:
             return
         if latest() is None:
@@ -209,19 +237,20 @@ def process(repo, pr):
         status(api, root, head, state_name, description, context="OCR / baseline")
         previous = json.loads(state.read_bytes()) if state.exists() else {}
         if result.get("too_large"):
+            decline(
+                {
+                    "reason": "too_large",
+                    "reviewable": int(result["reviewable"]),
+                    "limit": int(result["limit"]),
+                }
+            )
             previous["too_large"] = [head, base]
             save(state, previous)
             (directory / f"{repo}-{number}").unlink(missing_ok=True)
-            status(
-                api,
-                root,
-                head,
-                "error",
-                f"Not reviewed · {result['reviewable']} reviewable files, "
-                f"limit {result['limit']}",
-            )
             return
         if result.get("baseline_only"):
+            if result.get("reason") == "range":
+                decline({"reason": "range"})
             if result.get("evidence_only"):
                 try:
                     publish(api, pages, job, result, [], latest)
@@ -248,8 +277,19 @@ def process(repo, pr):
                 f"{result['excluded']} excluded · {len(result['comments'])} findings",
                 link,
             )
+            try:
+                body = f"Superseded by the review of `{head[:12]}`."
+                post_notice(api, repo, number, comments, body, create=False)
+            except SCAN_ERRORS as error:
+                print("Notice unavailable", repo, number, type(error).__name__)
     except Exception:
-        status(api, root, head, "error", "Review or publication incomplete")
+        status(
+            api,
+            root,
+            head,
+            "error",
+            "Publication incomplete · cached review retried next scan",
+        )
         raise
 
 

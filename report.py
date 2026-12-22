@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 from collections import defaultdict
 from html import escape
@@ -113,6 +114,46 @@ def summary(marker, head, r, link=None, inline=True):
             "</details>",
         ]
     return "\n\n".join(lines)
+
+
+REASONS = {
+    "too_large": "{reviewable} reviewable files, limit {limit}",
+    "budget": "Token budget used up after {done} of {selected} files",
+    "incomplete": "Only {done} of {selected} files completed",
+    "unavailable": "The model backend did not respond",
+    "timeout": "The review ran out of time",
+    "range": "The branch was rebased or merged since the last review",
+    "failed": "The review worker failed",
+}
+
+
+def failure(body):
+    try:
+        report = json.loads(body)
+        REASONS[report["reason"]].format(**report)
+    except (ValueError, LookupError, TypeError):
+        return {"reason": "failed"}
+    if any(type(v) is not int for k, v in report.items() if k != "reason"):
+        return {"reason": "failed"}
+    return report
+
+
+def notice(head, report, retry=False):
+    cause = REASONS[report["reason"]].format(**report)
+    if report["reason"] == "too_large":
+        action = (
+            "No review attempt was used. Split the change to get under the limit. "
+            "A new commit or base is checked again."
+        )
+    elif retry:
+        action = "The second and final attempt runs on this commit at the next scan."
+    else:
+        action = (
+            "No model review attempts remain for this PR. "
+            "New commits only get Git evidence."
+        )
+    body = f"### Open Code Review · Not reviewed\n\n`{head[:12]}` · {cause}\n\n{action}"
+    return f"Not reviewed · {cause}", body
 
 
 def prose(markdown):
