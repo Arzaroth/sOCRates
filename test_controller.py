@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from controller import eligible, process, review_once, validate
 from report import summary
@@ -85,10 +86,98 @@ class PolicyTests(unittest.TestCase):
         self.assertIn(self.sha, body)
         self.assertIn("/artifacts/1", body)
 
+    @patch("controller.pages", return_value=[])
     @patch("controller.review")
-    def test_failed_attempt_cannot_be_retried_or_replaced_with_full_review(
-        self, review
+    @patch("controller.api")
+    def test_publisher_rechecks_eligibility_and_publishes_the_retry(
+        self, api, review, pages
     ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.side_effect = [
+            HTTPError("http://worker", 502, "Review failed", {}, None),
+            self.result,
+            {"baseline_only": True, "baseline": {}},
+        ]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        process("demo", dict(self.pr, draft=True))
+        review.assert_called_once()
+        process("demo", self.pr)
+        ledger = Path.home() / ".ocr-pending" / "demo-7.history"
+        saved = json.loads(ledger.read_bytes())
+        self.assertEqual(saved["attempted"], [self.sha, self.sha])
+        self.assertNotIn("worker_502", saved)
+        self.assertEqual([row["head"] for row in saved["history"]], [self.sha])
+        self.pr["head"]["sha"] = "b" * 40
+        process("demo", self.pr)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+
+    @patch("controller.review")
+    def test_worker_502_retries_same_head_once_and_caches_success(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home()
+        review.side_effect = [
+            HTTPError("http://worker", 502, "Review failed", {}, None),
+            self.result,
+            {"baseline_only": True},
+        ]
+        with self.assertRaises(HTTPError):
+            review_once(job, directory)
+        self.assertEqual(review_once(job, directory), self.result)
+        self.assertEqual(review_once(job, directory), self.result)
+        self.assertEqual(review.call_count, 2)
+        self.assertEqual(review.call_args_list[0], review.call_args_list[1])
+        self.assertNotIn("previous", review.call_args.args[0])
+        self.assertNotIn("baseline_only", review.call_args.args[0])
+        review_once(dict(job, head="b" * 40), directory)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+
+    @patch("controller.review")
+    def test_worker_retry_is_consumed_before_the_call(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home()
+        ledger = directory / "demo-7.history"
+
+        def fail(request):
+            turns = json.loads(ledger.read_bytes())["attempted"]
+            self.assertEqual(turns, [self.sha] * review.call_count)
+            raise HTTPError("http://worker", 502, "Review failed", {}, None)
+
+        review.side_effect = fail
+        for _ in range(2):
+            with self.assertRaises(HTTPError):
+                review_once(job, directory)
+        self.assertIsNone(review_once(job, directory))
+        self.assertEqual(review.call_count, 2)
+
+    @patch("controller.review")
+    def test_worker_502_cannot_fund_a_new_head(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home()
+        review.side_effect = [
+            HTTPError("http://worker", 502, "Review failed", {}, None),
+            {"baseline_only": True},
+        ]
+        with self.assertRaises(HTTPError):
+            review_once(job, directory)
+        review_once(dict(job, head="b" * 40), directory)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
+
+    @patch("controller.review")
+    def test_unclassified_attempt_and_other_http_errors_stay_spent(self, review):
+        job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
+        directory = Path.home()
+        (directory / "demo-7.history").write_text(json.dumps({"attempted": [self.sha]}))
+        self.assertIsNone(review_once(job, directory))
+        review.side_effect = HTTPError("http://worker", 503, "Unavailable", {}, None)
+        with self.assertRaises(HTTPError):
+            review_once(dict(job, number=8), directory)
+        self.assertIsNone(review_once(dict(job, number=8), directory))
+        review.assert_called_once()
+
+    @patch("controller.review")
+    def test_timeout_cannot_be_retried_or_replaced_with_full_review(self, review):
         job = {"repo": "demo", "number": 7, "head": self.sha, "base": "c" * 40}
         directory = Path.home() / "reports"
         review.side_effect = TimeoutError
