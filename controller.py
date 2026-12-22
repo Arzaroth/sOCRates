@@ -247,6 +247,7 @@ def process(repo, pr):
             raise
         try:
             saved = json.loads(state.read_bytes()) if state.exists() else {}
+            saved.pop("skipped", None)
             saved["notice"] = {
                 "head": head,
                 "report": getattr(error, "report", {"reason": "failed"}),
@@ -268,6 +269,7 @@ def process(repo, pr):
                 save(state, previous)
             return
         previous.pop("notice", None)
+        previous.pop("skipped", None)
         if latest() is None:
             return
         state_name, description = baseline_status(result.get("baseline", {}))

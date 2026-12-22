@@ -512,6 +512,9 @@ class PolicyTests(unittest.TestCase):
                 self.skip("")
                 process("demo", self.pr)
                 self.assertEqual(self.reviews(api)[-1], restored)
+                process("demo", self.pr)
+                self.assertEqual(self.reviews(api)[-1], restored)
+                self.assertNotIn("skipped", self.ledger(self.pr["number"]))
 
     @patch("controller.pages", return_value=[])
     @patch("controller.review")
@@ -526,8 +529,8 @@ class PolicyTests(unittest.TestCase):
         process("demo", self.pr)
         self.assertEqual(self.reviews(api), ["Skipped by the PR description"])
 
-    def ledger(self):
-        path = Path.home() / ".ocr-pending" / "demo-7.history"
+    def ledger(self, number=7):
+        path = Path.home() / ".ocr-pending" / f"demo-{number}.history"
         return json.loads(path.read_bytes())
 
     @patch("controller.pages", return_value=[])
