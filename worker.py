@@ -12,7 +12,7 @@ from overview import summarize
 from policy import REPOS, baseline_entries
 
 TOKEN_BUDGET = 540000
-FOLLOWUP_TOKEN_BUDGET = 90000
+FOLLOWUP_TOKEN_BUDGET = 270000
 
 
 class ReviewError(RuntimeError):
