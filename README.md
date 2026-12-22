@@ -20,7 +20,7 @@ The first review starts at the merge base. After a published first review, the f
 
 ## Reading a review
 
-When a review does not run, the publisher posts the reason in one notice comment per PR and in the `OCR / review` status, which gets the `error` state. The notice says whether an attempt remains. It is not a review. It uses the `ocr-notice-v1` marker, so it never counts as a report for that head. A later successful review marks it as superseded.
+When a review does not run, the publisher posts the reason in one notice comment per PR and in the `OCR / review` status, which gets the `error` state. The notice says whether an attempt remains. It is not a review. It uses the `ocr-notice-v1` marker, so it never counts as a report for that head. A later successful review marks it as superseded. If GitHub rejects the notice, the ledger keeps it for the next scan.
 
 | Notice | Cause |
 | --- | --- |

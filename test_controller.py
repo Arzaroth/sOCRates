@@ -335,6 +335,31 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             process("demo", self.pr)
 
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_final_notice_is_posted_again_after_a_github_error(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.side_effect = [self.outage(), self.outage(reason="timeout")]
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        api.side_effect = TimeoutError
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        api.side_effect = None
+        api.reset_mock()
+        process("demo", self.pr)
+        self.assertIn("ran out of time", self.notices(api)[0])
+        self.assertIn("No model review attempts remain", self.notices(api)[0])
+        self.assertEqual(review.call_count, 2)
+        self.assertNotIn("notice", self.ledger())
+        api.reset_mock()
+        process("demo", self.pr)
+        api.assert_not_called()
+
     def test_untrusted_failure_report(self):
         good = {"reason": "budget", "done": 1, "selected": 2, "tokens": 9}
         self.assertEqual(failure(json.dumps(good)), good)

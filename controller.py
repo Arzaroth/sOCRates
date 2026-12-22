@@ -216,26 +216,36 @@ def process(repo, pr):
         status(api, root, head, "error", description)
         post_notice(api, repo, number, current, body)
 
+    def announce(saved):
+        decline(saved["notice"]["report"], saved["notice"]["retry"])
+        save(state, {k: v for k, v in saved.items() if k != "notice"})
+
     try:
         result = review_once(job, directory)
     except Exception as error:
-        saved = json.loads(state.read_bytes()) if state.exists() else {}
         try:
-            decline(
-                getattr(error, "report", {"reason": "failed"}),
-                saved.get("worker_502") == head,
-            )
+            saved = json.loads(state.read_bytes()) if state.exists() else {}
+            saved["notice"] = {
+                "head": head,
+                "report": getattr(error, "report", {"reason": "failed"}),
+                "retry": saved.get("worker_502") == head,
+            }
+            save(state, saved)
+            announce(saved)
         except SCAN_ERRORS as problem:
             print("Notice unavailable", repo, number, type(problem).__name__)
         raise
     try:
+        previous = json.loads(state.read_bytes()) if state.exists() else {}
         if result is None:
+            if previous.get("notice", {}).get("head") == head:
+                announce(previous)
             return
+        previous.pop("notice", None)
         if latest() is None:
             return
         state_name, description = baseline_status(result.get("baseline", {}))
         status(api, root, head, state_name, description, context="OCR / baseline")
-        previous = json.loads(state.read_bytes()) if state.exists() else {}
         if result.get("too_large"):
             decline(
                 {
@@ -288,7 +298,7 @@ def process(repo, pr):
             root,
             head,
             "error",
-            "Publication incomplete · cached review retried next scan",
+            "Review or publication incomplete",
         )
         raise
 
