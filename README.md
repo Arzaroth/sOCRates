@@ -5,7 +5,7 @@ The isolated publisher on the deployment host starts a scan immediately and wait
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
 ```text
-/open-code-review <full 40-character head SHA>
+@example-legacy review <full 40-character head SHA>
 ```
 
 A maintainer can use that same command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as example-legacy[bot]. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.

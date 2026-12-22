@@ -26,7 +26,7 @@ class PolicyTests(unittest.TestCase):
             "user": {"type": "User"},
         }
         self.owner = {
-            "body": "/open-code-review " + self.sha,
+            "body": "@example-legacy review " + self.sha,
             "user": {"login": "example-owner"},
         }
         self.result = {"files": 1, "excluded": 0, "failed": 0, "comments": []}
@@ -41,6 +41,16 @@ class PolicyTests(unittest.TestCase):
         self.pr["user"]["type"] = "Bot"
         self.assertFalse(self.allowed())
         self.assertTrue(self.allowed(self.owner))
+
+    def test_only_the_bot_mention_triggers_a_review(self):
+        for body in (
+            "/open-code-review " + self.sha,
+            "@example-legacy review",
+            "@example-legacy review " + self.sha[:12],
+            "> @example-legacy review " + self.sha,
+        ):
+            with self.subTest(body=body):
+                self.assertFalse(self.allowed(dict(self.owner, body=body)))
 
     def test_commit_approval(self):
         for role in ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER"]:

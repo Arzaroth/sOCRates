@@ -59,6 +59,23 @@ def review(job):
         raise
 
 
+MENTION = "@example-legacy"
+
+
+def commanded(root, pr, comments):
+    command = f"{MENTION} review {pr['head']['sha']}"
+    for c in comments:
+        user = c["user"]["login"]
+        if c["body"].strip() != command or not re.fullmatch("[a-zA-Z0-9-]+", user):
+            continue
+        if user == "example-owner":
+            return True
+        access = api(f"{root}/collaborators/{user}/permission")
+        if access["permission"] in {"admin", "maintain", "write"}:
+            return True
+    return False
+
+
 def eligible(root, pr, comments, marker):
     if pr["state"] != "open":
         return False
@@ -77,17 +94,7 @@ def eligible(root, pr, comments, marker):
         }
     ):
         return True
-    command = "/open-code-review " + pr["head"]["sha"]
-    for c in comments:
-        user = c["user"]["login"]
-        if c["body"].strip() != command or not re.fullmatch("[a-zA-Z0-9-]+", user):
-            continue
-        if user == "example-owner":
-            return True
-        access = api(f"{root}/collaborators/{user}/permission")
-        if access["permission"] in {"admin", "maintain", "write"}:
-            return True
-    return False
+    return commanded(root, pr, comments)
 
 
 def validate(result):
