@@ -1,0 +1,11 @@
+[Unit]
+Description=End the temporary Claude fallback for OCR
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/ocr-runner/fallback.py off
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=60
