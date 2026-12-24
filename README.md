@@ -81,7 +81,7 @@ Only the publisher mounts `publisher/app.pem` (0600). The configured review App 
 
 The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
 
-The worker uses a private socket to reach the host's loopback Remuda listener. Its key permits only the `ocr` alias, bound to the configured provider profile and model. Claude is a separate CLI login. The host TokenGauge daemon reads Remuda's request log from the default store and synchronizes usage with the fleet.
+The worker uses a private socket to reach the host's loopback Remuda listener. Its key permits only the `ocr` alias, bound to the configured provider profile and model. Claude is a separate CLI login, used for reviews only while the temporary fallback below is on. The host TokenGauge daemon reads Remuda's request log from the default store and synchronizes usage with the fleet.
 
 ## Operations
 
@@ -99,6 +99,19 @@ tokengauge --sync-status
 Use the **Open Code Review** workflow's **Run workflow** button. Leave smoke unchecked for a normal scan. Checking it reviews a deliberately broken addition function through the paid route and posts nothing. Check the Actions summary and verify that proxy usage increased once in the fleet.
 
 Use a host with compatible binaries and persistent user services.
+
+## Temporary Claude fallback
+
+Remuda skips the Codex account while its usage window is exhausted. With no other target it refuses the review, and the notice reads `The model backend did not respond`. `fallback.py on` adds the secondary Claude login and `claude/example-secondary` as the second target. Codex stays first. Choose a local deadline before enabling the fallback.
+
+`ocr-fallback-off.timer` runs `fallback.py off` on 2030-01-01 at 00:00 UTC, or at the next start if the host was down. It retries every minute until it succeeds. Enable the timer before turning the fallback on:
+
+```sh
+systemctl --user enable --now ocr-fallback-off.timer
+python3 -B ~/ocr-runner/fallback.py on
+```
+
+Run `fallback.py off` to end it earlier. Remuda reads the rules on every request, so neither command needs a restart. `configure.py` never enables the fallback.
 
 ## Updating
 
