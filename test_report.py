@@ -63,6 +63,7 @@ class Reporting(TestCase):
         self.assertNotIn("rmd-scoped", doc)
         self.assertIn("<b>Sum</b>", doc)
         self.assertIn("Static review only", doc)
+        self.assertIn("<title>sOCRates</title>", doc)
 
     def test_publish_updates_existing_comment(self):
         call = Mock(return_value={"number": 4})
