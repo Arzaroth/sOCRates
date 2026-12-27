@@ -353,7 +353,11 @@ class PolicyTests(unittest.TestCase):
     ):
         self.pr["author_association"] = "OWNER"
         api.return_value = self.pr
-        review.side_effect = [self.outage(), self.outage(reason="timeout")]
+        review.side_effect = [
+            self.outage(),
+            self.outage(reason="timeout"),
+            {"baseline_only": True, "baseline": {}},
+        ]
         with self.assertRaises(HTTPError):
             process("demo", self.pr)
         api.side_effect = TimeoutError
@@ -364,7 +368,8 @@ class PolicyTests(unittest.TestCase):
         process("demo", self.pr)
         self.assertIn("ran out of time", self.notices(api)[0])
         self.assertIn("No model review attempts remain", self.notices(api)[0])
-        self.assertEqual(review.call_count, 2)
+        self.assertEqual(review.call_count, 3)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
         self.assertNotIn("notice", self.ledger())
         api.reset_mock()
         process("demo", self.pr)
