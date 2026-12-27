@@ -58,6 +58,14 @@ manifest or reports passing CI. The publisher posts the status after a fresh eli
 After the cap, new eligible heads still get a Git-only baseline check.
 Those heads get no OCR review status or implied approval. A missing status is unverified.
 
+When a model attempt ends without a report and no model retry is due, the
+next scan of that eligible head requests only the Git baseline. This also
+covers attempts recorded before this recovery was deployed. The publisher
+rechecks the head, base and eligibility before posting. It records the head
+after GitHub accepts the status, including a failed comparison. A transport
+error leaves the baseline pending. Recovery preserves the review error,
+notice and attempt count.
+
 Before merging, require this status on the reviewed head alongside actual CI.
 It verifies managed files only. It does not execute scans or configure branch
 protection on the GitHub mirror or Forgejo origin. Review other policy inputs
