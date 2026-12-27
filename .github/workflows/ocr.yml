@@ -1,4 +1,4 @@
-name: Open Code Review
+name: sOCRates
 on:
   workflow_dispatch:
     inputs:

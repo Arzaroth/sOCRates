@@ -8,10 +8,17 @@ from policy import REPOS
 
 APP_ID = 10001
 INSTALLATION = 10002
-BOT = "example-legacy[bot]"
-AUTHORS = {BOT, "example-owner"}
+BOT_USER_ID = 10003
 KEY = "/run/secrets/ocr-app"
 _cached = None
+
+
+def is_bot(user):
+    return user.get("id") == BOT_USER_ID
+
+
+def is_publisher(user):
+    return is_bot(user) or user["login"] == "example-owner"
 
 
 def encode(data):

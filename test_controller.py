@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from controller import eligible, process, review_once, validate
+from controller import eligible, process, review_once, skipped, validate
 from report import failure, notice, summary
 
 
@@ -41,6 +41,18 @@ class PolicyTests(unittest.TestCase):
         self.pr["user"]["type"] = "Bot"
         self.assertFalse(self.allowed())
         self.assertTrue(self.allowed(self.owner))
+
+    def test_socrates_commands_retain_the_original_scope(self):
+        for command in ("/socrates", "@socrates", "@sOCRates", "@example-legacy"):
+            with self.subTest(command=command):
+                review = f"{command} review {self.sha}"
+                self.assertTrue(self.allowed(dict(self.owner, body=review)))
+                self.assertFalse(self.allowed(dict(self.owner, body=review[:-1])))
+                self.assertFalse(self.allowed(dict(self.owner, body="> " + review)))
+                self.skip(f"{command} skip")
+                self.assertTrue(skipped("repo", self.pr, []))
+                self.assertFalse(skipped("repo", self.pr, [self.owner]))
+                self.pr["author_association"] = "NONE"
 
     def test_only_the_bot_mention_triggers_a_review(self):
         for body in (
@@ -290,7 +302,7 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(first.startswith("<!-- ocr-v1"))
 
         api.reset_mock()
-        bot = {"login": "example-legacy[bot]"}
+        bot = {"login": "example-legacy[bot]", "id": 10003}
         pages.return_value = [{"id": 5, "body": first, "user": bot}]
         with self.assertRaises(HTTPError):
             process("demo", self.pr)
@@ -312,7 +324,7 @@ class PolicyTests(unittest.TestCase):
         review.side_effect = [self.outage(), dict(self.result)]
         with self.assertRaises(HTTPError):
             process("demo", self.pr)
-        bot = {"login": "example-legacy[bot]"}
+        bot = {"login": "example-legacy[bot]", "id": 10003}
         body = self.notices(api)[0]
         pages.return_value = [{"id": 5, "body": body, "user": bot}]
         api.reset_mock()
@@ -450,7 +462,9 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(api.call_args.args[1]["context"], "OCR / baseline")
         self.assertEqual(api.call_args.args[1]["state"], "failure")
         self.assertEqual(self.ledger(), dict(before, baseline_head=self.sha))
-        self.assertTrue(all(c.args[0]["baseline_only"] for c in review.call_args_list[1:]))
+        self.assertTrue(
+            all(c.args[0]["baseline_only"] for c in review.call_args_list[1:])
+        )
 
     def test_untrusted_failure_report(self):
         good = {"reason": "budget", "done": 1, "selected": 2, "tokens": 9}
@@ -678,8 +692,17 @@ class PolicyTests(unittest.TestCase):
 
     def test_both_publisher_identities_prevent_replay(self):
         self.pr["author_association"] = "OWNER"
-        for user in ("example-owner", "example-legacy[bot]"):
-            self.assertFalse(self.allowed({"body": "marker", "user": {"login": user}}))
+        for user in (
+            {"login": "example-owner"},
+            {"login": "socrates[bot]", "id": 10003},
+            {"login": "example-legacy[bot]", "id": 10003},
+        ):
+            self.assertFalse(self.allowed({"body": "marker", "user": user}))
+
+    def test_slug_reuse_does_not_establish_ownership(self):
+        self.pr["author_association"] = "OWNER"
+        user = {"login": "example-legacy[bot]", "id": 42}
+        self.assertTrue(self.allowed({"body": "marker", "user": user}))
 
     def test_incomplete(self):
         with self.assertRaises(ValueError):
@@ -695,6 +718,7 @@ class PolicyTests(unittest.TestCase):
             "severity": "high",
         }
         body = summary("marker", self.sha, dict(self.result, comments=[finding]))
+        self.assertIn("### sOCRates · ", body)
         self.assertNotIn("@", body)
         self.assertIn("\n    ![image]", body)
 
