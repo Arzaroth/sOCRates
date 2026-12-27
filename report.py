@@ -73,7 +73,7 @@ def summary(marker, head, r, link=None, inline=True):
     lines = [
         marker,
         scope(r, head),
-        f"### Open Code Review · {verdict(r)}",
+        f"### sOCRates · {verdict(r)}",
         f"`{head[:12]}` · {r.get('files', 0)} reviewed · {r['excluded']} excluded",
     ]
     if r.get("skipped"):
@@ -152,7 +152,7 @@ def notice(head, report, retry=False):
             "No model review attempts remain for this PR. "
             "New commits only get Git evidence."
         )
-    body = f"### Open Code Review · Not reviewed\n\n`{head[:12]}` · {cause}\n\n{action}"
+    body = f"### sOCRates · Not reviewed\n\n`{head[:12]}` · {cause}\n\n{action}"
     return f"Not reviewed · {cause}", body
 
 
@@ -216,7 +216,7 @@ def artifact(repo, number, head, r, history):
         """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-<title>Open Code Review</title>
+<title>sOCRates</title>
 <style>
 :root{color-scheme:light dark;--ink:light-dark(#192e3e,#e4edf3);--sub:light-dark(#536479,#b1c2d4);
 --edge:light-dark(#d5dfe6,#364759);--paper:light-dark(#fff,#101922);--accent:light-dark(#00696c,#65d6cc)}
@@ -241,7 +241,7 @@ gap:6px 12px;align-items:center;margin:15px 0}.measure strong{grid-column:span 2
 .track:nth-last-child(2) div{background:var(--accent)}
 @media(max-width:540px){.pair{grid-template-columns:1fr}}
 </style><body>""",
-        f"<header><b>OPEN CODE REVIEW</b> · {html(repo)} #{int(number)} · <code>{html(head[:12])}</code>",
+        f"<header><b>sOCRates</b> · {html(repo)} #{int(number)} · <code>{html(head[:12])}</code>",
         f'<h1 class="{priority}">{verdict(r)}</h1>',
         f"{r.get('files', 0)} files reviewed · {r['excluded']} excluded · {len(comments)} findings</header>",
     ]
@@ -249,7 +249,7 @@ gap:6px 12px;align-items:center;margin:15px 0}.measure strong{grid-column:span 2
         return "".join(
             [
                 output[0],
-                f"<header><b>CHANGE EVIDENCE</b> · {html(repo)} #{int(number)}",
+                f"<header><b>sOCRates · Change evidence</b> · {html(repo)} #{int(number)}",
                 "<h1>Revision comparison</h1>Git objects and recorded measurements only. No AI review.</header>",
                 *comparison_sections(r, head),
                 "</body></html>",
@@ -317,11 +317,11 @@ gap:6px 12px;align-items:center;margin:15px 0}.measure strong{grid-column:span 2
                 )
             output.append("</details>")
     output.append(
-        "<h2>Verification</h2><p>Static review only. OCR did not execute PR code or tests.</p>"
+        "<h2>Verification</h2><p>Static review only. sOCRates did not execute PR code or tests.</p>"
     )
     if r.get("analysis"):
         output.append(
-            f"<p>Overview based on excerpts from {int(r.get('sampled', 0))} reviewed files and OCR findings.</p>"
+            f"<p>Overview based on excerpts from {int(r.get('sampled', 0))} reviewed files and sOCRates findings.</p>"
         )
     for check in r.get("checks", []):
         output.append(f"<p>{html(check['name'])} · <b>{html(check['state'])}</b></p>")
@@ -431,7 +431,7 @@ def comparison_sections(r, head):
         yield "</details>"
     yield "<h2>Performance analysis</h2>"
     if data["measurements"]:
-        yield "<h3>Repository benchmarks</h3><p>Reported in both revisions. OCR did not rerun them.</p>"
+        yield "<h3>Repository benchmarks</h3><p>Reported in both revisions. sOCRates did not rerun them.</p>"
         yield from bars(data["measurements"])
     else:
         yield "<p>No paired application benchmarks were supplied.</p>"

@@ -1,7 +1,7 @@
 import re
 from urllib.error import HTTPError
 
-from app_auth import AUTHORS, BOT
+from app_auth import is_bot, is_publisher
 from report import artifact, block, clean, summary
 
 
@@ -115,8 +115,7 @@ def publish(api, pages, job, result, history, latest):
     if rows:
         marker = f"<!-- ocr-inline-v1 {head} -->"
         inline = any(
-            c["user"]["login"] in AUTHORS
-            and (c.get("body") or "").startswith(marker)
+            is_publisher(c["user"]) and (c.get("body") or "").startswith(marker)
             for c in pages(pr + "/reviews")
         )
         if not inline:
@@ -129,7 +128,7 @@ def publish(api, pages, job, result, history, latest):
                         "commit_id": head,
                         "event": "COMMENT",
                         "comments": rows,
-                        "body": f"{marker}\nOpen Code Review · {len(rows)} new inline findings",
+                        "body": f"{marker}\nsOCRates · {len(rows)} new inline findings",
                     },
                 )
                 inline = True
@@ -147,7 +146,7 @@ def publish(api, pages, job, result, history, latest):
         (
             c
             for c in reversed(comments)
-            if c["user"]["login"] == BOT and c["body"].startswith(prefix)
+            if is_bot(c["user"]) and c["body"].startswith(prefix)
         ),
         None,
     )
@@ -167,11 +166,7 @@ def post_notice(api, repo, number, comments, body, create=True):
     body = f"{marker}\n\n{body}"
     root = f"repos/example-owner/{repo}/issues"
     previous = next(
-        (
-            c
-            for c in comments
-            if c["user"]["login"] == BOT and c["body"].startswith(marker)
-        ),
+        (c for c in comments if is_bot(c["user"]) and c["body"].startswith(marker)),
         None,
     )
     if previous:

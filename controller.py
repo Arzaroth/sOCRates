@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from app_auth import AUTHORS, token
+from app_auth import is_publisher, token
 from comparison import publish_comparison
 from policy import REPOS, baseline_status
 from publish import post_notice, publish, status
@@ -59,14 +59,14 @@ def review(job):
         raise
 
 
-MENTION = "@example-legacy"
+MENTIONS = ("/socrates", "@socrates", "@sOCRates", "@example-legacy")
 
 
 def commanded(root, pr, comments):
-    command = f"{MENTION} review {pr['head']['sha']}"
+    commands = {f"{mention} review {pr['head']['sha']}" for mention in MENTIONS}
     for c in comments:
         user = c["user"]["login"]
-        if c["body"].strip() != command or not re.fullmatch("[a-zA-Z0-9-]+", user):
+        if c["body"].strip() not in commands or not re.fullmatch("[a-zA-Z0-9-]+", user):
             continue
         if user == "example-owner":
             return True
@@ -77,16 +77,16 @@ def commanded(root, pr, comments):
 
 
 def skipped(root, pr, comments):
-    lines = (line.rstrip() for line in (pr.get("body") or "").splitlines())
-    return f"{MENTION} skip" in lines and not commanded(root, pr, comments)
+    lines = {line.rstrip() for line in (pr.get("body") or "").splitlines()}
+    return any(f"{mention} skip" in lines for mention in MENTIONS) and not commanded(
+        root, pr, comments
+    )
 
 
 def eligible(root, pr, comments, marker):
     if pr["state"] != "open":
         return False
-    if any(
-        c["user"]["login"] in AUTHORS and c["body"].startswith(marker) for c in comments
-    ):
+    if any(is_publisher(c["user"]) and c["body"].startswith(marker) for c in comments):
         return False
     if (
         not pr.get("draft")
@@ -227,7 +227,7 @@ def process(repo, pr):
     state = directory / f"{repo}-{number}.history"
     job = {"repo": repo, "number": number, "base": base, "head": head, "marker": marker}
     job["missing_history"] = not state.exists() and any(
-        c["user"]["login"] in AUTHORS
+        is_publisher(c["user"])
         and c["body"].startswith(f"<!-- ocr-v1 {repo} {number} ")
         for c in comments
     )
