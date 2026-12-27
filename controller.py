@@ -59,7 +59,7 @@ def review(job):
         raise
 
 
-MENTIONS = ("/socrates", "@socrates", "@sOCRates", "@example-legacy")
+MENTIONS = ("/socrates", "@example-reviewer", "@socrates", "@sOCRates", "@example-legacy")
 
 
 def commanded(root, pr, comments):
