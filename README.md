@@ -18,7 +18,7 @@ Put this on its own line in the PR description to skip the model review. It cost
 /socrates skip
 ```
 
-Use the slash form to avoid mentioning the unrelated GitHub user. Existing `@example-legacy` commands remain valid.
+The [sOCRates Review GitHub App](https://github.com/apps/example-reviewer) publishes as `example-reviewer[bot]`. Both commands also accept `@example-reviewer` or the previous `@example-legacy` in place of `/socrates`. Prefer the slash form to avoid notifying unrelated accounts.
 
 The publisher still runs the Git-only baseline check and sets `OCR / review` to `success` with "Skipped by the PR description". That is not a review result. Remove the line to make the current head eligible again. A review that already ran is still published. A review command for the exact head takes priority over a skip. Quoted, indented or inline text does not count.
 

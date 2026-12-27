@@ -43,7 +43,13 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(self.allowed(self.owner))
 
     def test_socrates_commands_retain_the_original_scope(self):
-        for command in ("/socrates", "@socrates", "@sOCRates", "@example-legacy"):
+        for command in (
+            "/socrates",
+            "@example-reviewer",
+            "@socrates",
+            "@sOCRates",
+            "@example-legacy",
+        ):
             with self.subTest(command=command):
                 review = f"{command} review {self.sha}"
                 self.assertTrue(self.allowed(dict(self.owner, body=review)))
@@ -694,7 +700,7 @@ class PolicyTests(unittest.TestCase):
         self.pr["author_association"] = "OWNER"
         for user in (
             {"login": "example-owner"},
-            {"login": "socrates[bot]", "id": 10003},
+            {"login": "example-reviewer[bot]", "id": 10003},
             {"login": "example-legacy[bot]", "id": 10003},
         ):
             self.assertFalse(self.allowed({"body": "marker", "user": user}))
