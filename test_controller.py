@@ -353,7 +353,11 @@ class PolicyTests(unittest.TestCase):
     ):
         self.pr["author_association"] = "OWNER"
         api.return_value = self.pr
-        review.side_effect = [self.outage(), self.outage(reason="timeout")]
+        review.side_effect = [
+            self.outage(),
+            self.outage(reason="timeout"),
+            {"baseline_only": True, "baseline": {}},
+        ]
         with self.assertRaises(HTTPError):
             process("demo", self.pr)
         api.side_effect = TimeoutError
@@ -364,11 +368,89 @@ class PolicyTests(unittest.TestCase):
         process("demo", self.pr)
         self.assertIn("ran out of time", self.notices(api)[0])
         self.assertIn("No model review attempts remain", self.notices(api)[0])
-        self.assertEqual(review.call_count, 2)
+        self.assertEqual(review.call_count, 3)
+        self.assertTrue(review.call_args.args[0]["baseline_only"])
         self.assertNotIn("notice", self.ledger())
         api.reset_mock()
         process("demo", self.pr)
         api.assert_not_called()
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_incomplete_delta_recovers_only_the_baseline_once(self, api, review, pages):
+        from policy import BASELINE
+
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.side_effect = [
+            dict(self.result, baseline=BASELINE),
+            self.outage(reason="incomplete", done=7, selected=9),
+            {"baseline_only": True, "baseline": BASELINE},
+        ]
+        process("demo", self.pr)
+        head = self.pr["head"]["sha"] = "c" * 40
+        with self.assertRaises(HTTPError):
+            process("demo", self.pr)
+        self.assertIn("Only 7 of 9", self.reviews(api)[-1])
+        before = self.ledger()
+        self.assertEqual(before["attempted"], [self.sha, head])
+        api.reset_mock()
+        process("demo", self.pr)
+        self.assertEqual(
+            review.call_args.args[0],
+            {"repo": "demo", "head": head, "base": "b" * 40, "baseline_only": True},
+        )
+        self.assertEqual(self.ledger(), dict(before, baseline_head=head))
+        writes = [c.args for c in api.call_args_list if len(c.args) > 1]
+        self.assertEqual(len(writes), 1)
+        path, status = writes[0]
+        self.assertEqual(path, "repos/example-owner/demo/statuses/" + head)
+        self.assertEqual(status["context"], "OCR / baseline")
+        self.assertEqual(status["state"], "success")
+        api.reset_mock()
+        process("demo", self.pr)
+        api.assert_not_called()
+        self.assertEqual(review.call_count, 3)
+
+    @patch("controller.pages", return_value=[])
+    @patch("controller.review")
+    @patch("controller.api")
+    def test_recovery_rechecks_eligibility_and_retries_status_errors(
+        self, api, review, pages
+    ):
+        self.pr["author_association"] = "OWNER"
+        api.return_value = self.pr
+        review.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            process("demo", self.pr)
+        before = self.ledger()
+        review.side_effect = None
+        review.return_value = {"baseline_only": True, "baseline": {}}
+        for change in (
+            {"head": {"sha": "c" * 40}},
+            {"base": {"sha": "d" * 40}},
+            {"state": "closed"},
+            {"draft": True},
+        ):
+            with self.subTest(change=change):
+                api.reset_mock()
+                api.return_value = dict(self.pr, **change)
+                process("demo", self.pr)
+                api.assert_called_once_with("repos/example-owner/demo/pulls/7")
+                self.assertEqual(self.ledger(), before)
+        api.side_effect = [self.pr, TimeoutError()]
+        with self.assertRaises(TimeoutError):
+            process("demo", self.pr)
+        self.assertEqual(self.ledger(), before)
+        api.side_effect = None
+        api.return_value = self.pr
+        api.reset_mock()
+        process("demo", self.pr)
+        self.assertEqual(api.call_args.args[1]["context"], "OCR / baseline")
+        self.assertEqual(api.call_args.args[1]["state"], "failure")
+        self.assertEqual(self.ledger(), dict(before, baseline_head=self.sha))
+        self.assertTrue(all(c.args[0]["baseline_only"] for c in review.call_args_list[1:]))
 
     def test_untrusted_failure_report(self):
         good = {"reason": "budget", "done": 1, "selected": 2, "tokens": 9}

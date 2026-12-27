@@ -202,6 +202,11 @@ def review_once(job, directory):
     return result
 
 
+def publish_baseline(root, head, result):
+    state, message = baseline_status(result.get("baseline", {}))
+    status(api, root, head, state, message, context="OCR / baseline")
+
+
 def process(repo, pr):
     root = f"repos/example-owner/{repo}"
     number, head, base = pr["number"], pr["head"]["sha"], pr["base"]["sha"]
@@ -239,6 +244,24 @@ def process(repo, pr):
         decline(saved["notice"]["report"], saved["notice"]["retry"])
         save(state, {k: v for k, v in saved.items() if k != "notice"})
 
+    def recover_baseline(previous):
+        if (
+            head not in previous.get("attempted", [])
+            or previous.get("baseline_head") == head
+            or previous.get("skipped") == head
+            or any(row["head"] == head for row in previous.get("history", []))
+        ):
+            return
+        baseline = review(
+            {"repo": repo, "base": base, "head": head, "baseline_only": True}
+        )
+        if not baseline.get("baseline_only"):
+            raise ValueError("Expected a Git-only baseline")
+        if latest() is not None:
+            publish_baseline(root, head, baseline)
+            previous["baseline_head"] = head
+            save(state, previous)
+
     job["skip"] = skipped(root, pr, comments)
     try:
         result = review_once(job, directory)
@@ -258,22 +281,25 @@ def process(repo, pr):
         except SCAN_ERRORS as problem:
             print("Notice unavailable", repo, number, type(problem).__name__)
         raise
-    try:
-        previous = json.loads(state.read_bytes()) if state.exists() else {}
-        if result is None:
+    previous = json.loads(state.read_bytes()) if state.exists() else {}
+    if result is None:
+        if previous.get("skipped") == head and not job["skip"]:
+            status(api, root, head, "error", "Not reviewed · No attempts remain")
+            del previous["skipped"]
+            previous["baseline_head"] = head
+            save(state, previous)
+        try:
+            recover_baseline(previous)
+        finally:
             if previous.get("notice", {}).get("head") == head:
                 announce(previous)
-            if previous.get("skipped") == head and not job["skip"]:
-                status(api, root, head, "error", "Not reviewed · No attempts remain")
-                del previous["skipped"]
-                save(state, previous)
-            return
+        return
+    try:
         previous.pop("notice", None)
         previous.pop("skipped", None)
         if latest() is None:
             return
-        state_name, description = baseline_status(result.get("baseline", {}))
-        status(api, root, head, state_name, description, context="OCR / baseline")
+        publish_baseline(root, head, result)
         if result.get("too_large"):
             decline(
                 {
@@ -368,8 +394,7 @@ def draft_evidence(repo, number, head):
     result = review(request)
     if not result.get("baseline_only") or not current(api(path)):
         raise ValueError("Draft or scope changed")
-    state, message = baseline_status(result.get("baseline", {}))
-    status(api, root, head, state, message, context="OCR / baseline")
+    publish_baseline(root, head, result)
     if result.get("evidence_only"):
         return publish(
             api,
