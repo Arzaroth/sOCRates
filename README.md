@@ -1,22 +1,28 @@
-# Private Open Code Review runner
+<img src="icon.png" alt="sOCRates owl" width="96">
+
+# sOCRates
+
+sOCRates is a private GitHub App that reviews pull requests with Open Code Review (OCR) and compares Git revisions. The owl reports findings and leaves merge decisions to maintainers.
 
 The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts from automatic model review, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
 ```text
-@example-legacy review <full 40-character head SHA>
+/socrates review <full 40-character head SHA>
 ```
 
 Put this on its own line in the PR description to skip the model review. It costs no attempt.
 
 ```text
-@example-legacy skip
+/socrates skip
 ```
+
+Use the slash form to avoid mentioning the unrelated GitHub user. Existing `@example-legacy` commands remain valid.
 
 The publisher still runs the Git-only baseline check and sets `OCR / review` to `success` with "Skipped by the PR description". That is not a review result. Remove the line to make the current head eligible again. A review that already ran is still published. A review command for the exact head takes priority over a skip. Quoted, indented or inline text does not count.
 
-A maintainer can use the review command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as example-legacy[bot]. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.
+A maintainer can use the review command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as sOCRates. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.
 
 If the worker returns HTTP 502 on the first review, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
 
@@ -85,13 +91,15 @@ Never derive the approved values from a pull request being checked.
 
 Keep deployment workflows and runners in a separate private repository.
 
-Only the publisher mounts `publisher/app.pem` (0600). The configured review App signs short-lived JWTs and obtains installation tokens restricted to the enrolled repositories, Actions read, pull requests write and statuses write. There is no personal-token fallback. A 2026-12-18 maintainer request separated bot activity from the owner's history. The controller recognizes older owner reports to avoid duplicate reviews but edits only bot-owned comments. Rotate the key in GitHub App settings, replace it privately, recreate the publisher and verify the installation inventory before deleting the old key.
+Only the publisher mounts `publisher/app.pem` (0600). The configured review App signs short-lived JWTs and obtains installation tokens restricted to the enrolled repositories, Actions read, pull requests write and statuses write. There is no personal-token fallback. A 2026-12-18 maintainer request separated bot activity from the owner's history. The controller recognizes older owner reports to avoid duplicate reviews. It identifies bot-owned comments by the permanent numeric bot user ID, even across app renames. Rotate the key in GitHub App settings, replace it privately, recreate the publisher and verify the installation inventory before deleting the old key.
 
 The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
 
 The worker uses a private socket to reach the host's loopback Remuda listener. Its key permits only the `ocr` alias, bound to the configured provider profile and model. Claude is a separate CLI login, used for reviews only while the temporary fallback below is on. The host TokenGauge daemon reads Remuda's request log from the default store and synchronizes usage with the fleet.
 
 ## Operations
+
+Keep the deployment directory and Compose project name stable so the service reuses its registration, sockets and review history. The `OCR / review` and `OCR / baseline` status contexts, artifact names and comment markers remain stable for downstream consumers.
 
 Run the following on the host as the service user.
 
@@ -104,7 +112,7 @@ remuda doctor
 tokengauge --sync-status
 ```
 
-Use the **Open Code Review** workflow's **Run workflow** button. Leave smoke unchecked for a normal scan. Checking it reviews a deliberately broken addition function through the paid route and posts nothing. Check the Actions summary and verify that proxy usage increased once in the fleet.
+Use the **sOCRates** workflow's **Run workflow** button. Leave smoke unchecked for a normal scan. Checking it reviews a deliberately broken addition function through the paid route and posts nothing. Check the Actions summary and verify that proxy usage increased once in the fleet.
 
 Use a host with compatible binaries and persistent user services.
 
