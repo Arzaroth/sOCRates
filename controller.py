@@ -202,6 +202,11 @@ def review_once(job, directory):
     return result
 
 
+def publish_baseline(root, head, result):
+    state, message = baseline_status(result.get("baseline", {}))
+    status(api, root, head, state, message, context="OCR / baseline")
+
+
 def process(repo, pr):
     root = f"repos/example-owner/{repo}"
     number, head, base = pr["number"], pr["head"]["sha"], pr["base"]["sha"]
@@ -272,8 +277,7 @@ def process(repo, pr):
         previous.pop("skipped", None)
         if latest() is None:
             return
-        state_name, description = baseline_status(result.get("baseline", {}))
-        status(api, root, head, state_name, description, context="OCR / baseline")
+        publish_baseline(root, head, result)
         if result.get("too_large"):
             decline(
                 {
@@ -368,8 +372,7 @@ def draft_evidence(repo, number, head):
     result = review(request)
     if not result.get("baseline_only") or not current(api(path)):
         raise ValueError("Draft or scope changed")
-    state, message = baseline_status(result.get("baseline", {}))
-    status(api, root, head, state, message, context="OCR / baseline")
+    publish_baseline(root, head, result)
     if result.get("evidence_only"):
         return publish(
             api,
