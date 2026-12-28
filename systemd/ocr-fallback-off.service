@@ -4,7 +4,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B %h/ocr-runner/fallback.py off
+ExecStart=%h/ocr-runner/bin/socrates fallback off
 UMask=0077
 NoNewPrivileges=yes
 Restart=on-failure

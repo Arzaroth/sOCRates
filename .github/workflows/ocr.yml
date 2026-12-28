@@ -17,6 +17,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - if: inputs.smoke
-        run: python3 -B /opt/ocr/controller.py smoke
+        run: /opt/ocr/socrates smoke
       - if: '!inputs.smoke'
-        run: python3 -B /opt/ocr/scanner.py
+        run: /opt/ocr/service trigger
