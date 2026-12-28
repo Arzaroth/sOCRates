@@ -1,0 +1,97 @@
+namespace socrates
+
+fn repos() -> Vec<str> { ["example-service", "example-library", "example-tests", "demo", "example-core", "example-cli", "sample"] }
+fn bot(user: str) -> bool { number(user,"id") == 10003 }
+fn publisher(user: str) -> bool { bot(user) || text(user,"login") == "example-owner" }
+fn command(line: str, action: str) -> bool {
+    for name in ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"] {
+        if line == "${name} ${action}" { return true }
+    }
+    false
+}
+fn approved_login(comment: str, head: str) -> str {
+    let user = text(get(comment,"user"),"login")
+    if !command(text(comment,"body").trim(),"review ${head}") { return "" }
+    for i in 0..user.len() {
+        let c = user.byte(i)
+        if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return "" }
+    }
+    user
+}
+fn skipped(pr: str) -> bool {
+    for line in text(pr,"body").lines() {
+        if !line.starts_with(" ") && !line.starts_with("\t") && command(line.trim(),"skip") { return true }
+    }
+    false
+}
+fn automatic(pr: str) -> bool {
+    !yes(pr,"draft") && text(get(pr,"user"),"type") == "User" && has(["OWNER","MEMBER","COLLABORATOR"],text(pr,"author_association"))
+}
+
+@derive(std.Eq)
+enum Plan {
+    Done,
+    Cached,
+    Baseline,
+    Initial,
+    Followup { previous: str },
+}
+
+fn attempts(state: str, pending: str) -> Vec<str> {
+    if get(state,"attempted") != "" { return list(state,"attempted") }
+    let turns: Vec<str> = []
+    for row in list(state,"history") { turns.push(get(row,"head")) }
+    let head = get(pending,"head")
+    if head != "" && !yes(get(pending,"result"),"baseline_only") && !has(turns,head) {
+        turns.push(head.clone())
+        if number(pending,"attempts") > 1 { turns.push(head.clone()) }
+    }
+    turns
+}
+
+fn plan(state: str, pending: str, head: str, base: str, skip: bool) -> Plan {
+    if text(pending,"head") == head && text(pending,"base") == base && get(pending,"result") != "" && yes(get(pending,"result"),"skip") == skip { return .Cached }
+    if skip { return if text(state,"skipped") == head { .Done } else { .Baseline } }
+    let history = list(state,"history")
+    let turns = attempts(state,pending)
+    let retry = turns == [q(head)] && text(state,"worker_502") == head && history.is_empty() && !yes(state,"blocked")
+    if text(state,"baseline_head") == head || list(state,"too_large") == [q(head),q(base)] || (has(turns,q(head)) && !retry) { return .Done }
+    if turns.len() >= 2 || (!turns.is_empty() && history.is_empty() && !retry) || yes(state,"blocked") { return .Baseline }
+    if history.is_empty() { return .Initial }
+    let previous = text(history[history.len()-1],"head")
+    if !sha(previous) { return .Baseline }
+    .Followup { previous: previous }
+}
+
+fn reserve(state: str, pending: str, head: str) -> str {
+    let turns = attempts(state,pending)
+    turns.push(q(head))
+    change(change(state,"worker_502",""),"attempted",array(turns))
+}
+
+fn complete(result: str, ok: bool, budget: u64) -> str {
+    let manifest = get(result,"manifest")
+    let cov = get(manifest,"coverage")
+    let tokens = number(get(result,"summary"),"total_tokens")
+    let selected = list(cov,"selected").len()
+    let done = list(cov,"completed").len() + list(cov,"reused").len()
+    if ok && text(result,"status") == "complete" && text(manifest,"terminal_state") == "complete" && selected > 0 && done == selected && list(cov,"failed").is_empty() { return "" }
+    let reason = if manifest == "" { "failed" } else if tokens >= budget { "budget" } else if tokens == 0 { "unavailable" } else { "incomplete" }
+    obj([kv("reason",reason),num("tokens",tokens),num("budget",budget),num("selected",selected),num("done",done)])
+}
+
+fn added(patch: str, line: u64) -> bool {
+    if line == 0 { return false }
+    for row in patch.lines() {
+        if !row.starts_with("@@ -") { continue }
+        let parts = row.split(" ")
+        if parts.len() < 4 || !parts[2].starts_with("+") || parts[3] != "@@" { continue }
+        let span = parts[2][1..].clone().split(",")
+        let start = std.num.parse_u64(span[0]) ?? 0
+        let count = if span.len() > 1 { std.num.parse_u64(span[1]) ?? 0 } else { 1 }
+        if line >= start && line - start < count { return true }
+    }
+    false
+}
+fn major(level: str) -> bool { has(["critical","blocker","high","major"],level) }
+fn level_of(f: str) -> str { std.text.lower(text(f,"severity")) }

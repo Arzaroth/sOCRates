@@ -1,0 +1,52 @@
+namespace socrates
+
+fn field(data: str, name: str, limit: u64) -> str fails { Problem } {
+    let value = text(data,name).replace("\n"," ").trim()
+    if value.is_empty() { fail problem("overview") }
+    clip(value,limit)
+}
+fn overview(home: str, base: str, head: str, files: Vec<str>, comments: Vec<str>, config: str, facts: str) -> str needs { std.sys.Host } fails { Problem } {
+    let excerpts: Vec<str> = []
+    let paths: Vec<str> = []
+    let remaining: u64 = 48000
+    for f in files {
+        if !yes(f,"will_review") { continue }
+        let path = text(f,"path")
+        paths.push(path.clone())
+        if remaining == 0 || number(f,"insertions") > 4000 || number(f,"deletions") > 4000 || number(f,"insertions")+number(f,"deletions") > 4000 { continue }
+        let diff = clip(patch(home,base,head,path,"-U2")?,std.num.min(remaining,8000))
+        excerpts.push(kv(path,diff))
+        remaining -= diff.len()
+    }
+    let findings: Vec<str> = []
+    for f in comments { if findings.len() < 15 { findings.push(clip(text(f,"content"),800)) } }
+    let samples = obj([pair("paths",std.json.encode(paths)),pair("excerpts",obj(excerpts)),pair("findings",std.json.encode(findings))])
+    let messages: Vec<str> = [obj([kv("role","system"),kv("content",prompt())]),obj([kv("role","user"),kv("content",samples)])]
+    let body = obj([kv("model","ocr"),pair("messages",array(messages)),"\"stream\":false"])
+    let key = text(get(get(config,"providers"),"openai-responses"),"api_key")
+    let response = http(home,"http://127.0.0.1:8317/v1/chat/completions",key,"POST",body,100)?
+    let choices = list(response,"choices")
+    if choices.is_empty() { fail problem("overview") }
+    let data = text(get(choices[0],"message"),"content").replace("\x60\x60\x60json","").replace("\x60\x60\x60","").trim()
+    let result = change(facts,"analysis",q(field(data,"summary",900)?))
+    for k in ["impact","confidence"] {
+        let v = std.text.lower(field(data,k,20)?)
+        if !has(["low","medium","high"],v) { fail problem("rating") }
+        result = change(result,k,q(v))
+    }
+    for k in ["reason","limits"] { result = change(result,k,q(field(data,k,500)?)) }
+    let areas = "{}"
+    let items = list(data,"areas")
+    for i in 0..std.num.min(items.len(),12) {
+        let path = text(items[i],"path")
+        if has(paths,path) { areas = change(areas,path,q(field(items[i],"change",400)?)) }
+    }
+    let steps: Vec<str> = []
+    for item in list(data,"steps") {
+        if steps.len() == 8 { break }
+        steps.push(array([q(field(item,"source",75)?),q(field(item,"target",75)?),q(field(item,"action",200)?)]))
+    }
+    result = change(result,"areas",areas)
+    result = change(result,"steps",array(steps))
+    change(result,"sampled",std.text.show(excerpts.len()))
+}

@@ -1,0 +1,38 @@
+namespace socrates
+
+fn serve_job() -> u8 needs { std.sys.Host } fails { Problem } {
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut bytes) catch { _ => fail problem("request") }
+        if n == 0 || bytes.len() > 8192 { fail problem("request") }
+        let raw = bytes.to_str() catch { std.Malformed { .. } => continue }
+        let parts = raw.split("\r\n\r\n")
+        if parts.len() < 2 { continue }
+        if parts.len() != 2 || !parts[0].starts_with("POST /review HTTP/1.") { fail problem("request") }
+        let size: u64 = 0
+        for line in parts[0].lines() {
+            if std.text.lower(line).starts_with("content-length:") { size = std.num.parse_u64(line[15..].clone().trim()) ?? 0 }
+        }
+        if size == 0 || size > 512 || parts[1].len() > size { fail problem("request") }
+        if parts[1].len() < size { continue }
+        let home = temp()?
+        defer discard(home)
+        let status = "200 OK"
+        let body = review(home,parts[1]) catch {
+            Problem { message } => {
+                status = "502 Bad Gateway"
+                if message.starts_with("{") { message.clone() } else { obj([kv("reason",if message == "timeout" { "timeout" } else { "failed" })]) }
+            }
+        }
+        let response = "HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n${body}"
+        std.sys.Stdio.write_out(response) catch { _ => fail problem("response") }
+        return 0
+    }
+}
+fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { Problem } {
+    if args == ["worker"] { return serve_job()? }
+    fail problem("expected worker")
+}
+pub fn main() -> u8 needs { std.sys.Host } {
+    run(std.os.args()) catch { Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }
+}
