@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+openssl genrsa -out "$work/key" 2048 2>/dev/null
+printf '{}' >"$work/config"
+bind=()
+for d in /bin /sbin /lib /lib64; do
+    if [[ -L $d ]]; then bind+=(--symlink "$(readlink "$d")" "$d")
+    elif [[ -d $d ]]; then bind+=(--ro-bind "$d" "$d")
+    fi
+done
+bwrap --unshare-net --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
+    "${bind[@]}" --dev /dev --proc /proc --tmpfs /tmp --tmpfs /usr/local \
+    --ro-bind tests/fixture.py /usr/local/bin/ocr --ro-bind tests/fixture.py /usr/local/bin/git \
+    --ro-bind tests/fixture.py /usr/local/bin/curl --ro-bind "$work/key" /run/secrets/ocr-app \
+    --ro-bind "$work/config" /run/ocr/config.json --ro-bind "$1" /socrates \
+    --ro-bind "$(command -v kcov)" /coverage --ro-bind "$PWD/src" "$PWD/src" \
+    --bind "$work" /work --ro-bind tests/integration.py /test.py --chdir /work \
+    --clearenv --setenv HOME /work --setenv PATH /usr/local/bin:/usr/bin:/bin \
+    --setenv LANG C.UTF-8 /usr/bin/python3 -I /test.py
