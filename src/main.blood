@@ -33,7 +33,13 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { Problem } {
     if args == ["worker"] { return serve_job()? }
     let home = temp()?
     defer discard(home)
-    if args == ["scan"] { scan(home)? }
+    let store = "${std.sys.Env.var("HOME").unwrap_or("")}/.local/share/remuda/credentials"
+    if args == ["fallback","on"] || args == ["fallback","off"] { fallback(home,store,args[1] == "on")? }
+    else if args == ["configure"] || args == ["configure","--from-stdin"] {
+        let expected = if args.len() == 2 { (std.sys.Stdio.read_all_bytes(256) catch { _ => fail problem("input") }).to_str() ?? "" } else { "" }
+        configure(home,store,expected.trim())?
+    }
+    else if args == ["scan"] { scan(home)? }
     else if args == ["smoke"] {
         let r = worker_request(home,obj([pair("smoke","true")]))?
         if !acceptable(r) || text(r,"analysis") == "" || list(r,"comments").is_empty() { fail problem("smoke") }

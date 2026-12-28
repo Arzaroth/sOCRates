@@ -1,0 +1,77 @@
+namespace socrates
+
+fn checksum(home: str, data: str) -> str needs { std.sys.Host } fails { Problem } {
+    save("${home}/data",data)?
+    digest("${home}/data")?
+}
+fn identity(home: str, store: str, login: str) -> str needs { std.sys.Host } fails { Problem } {
+    let meta = load("${store}/${login}.meta.json")?
+    if text(meta,"credsDigest") != digest("${store}/${login}.json")? || text(meta,"accountId") == "" { fail problem("Account metadata is stale") }
+    checksum(home,text(meta,"accountId"))?
+}
+fn exclusive(folder: str, name: str, value: str) needs { std.sys.Host } fails { Problem } {
+    let tmp = exec("mktemp",["-d","${folder}/.init.XXXXXXXXXX"])?.trim()
+    defer discard(tmp)
+    save("${tmp}/value",value)?
+    let _ = exec("ln",["-T","${tmp}/value","${folder}/${name}"])?
+}
+fn configure(home: str, store: str, expected: str) needs { std.sys.Host } fails { Problem } {
+    let meta = std.sys.Fs.exists("${store}/codex/primary.meta.json") catch { _ => fail problem("metadata") }
+    let id = if meta { identity(home,store,"codex/primary")? } else { expected.clone() }
+    if id.len() != 64 || !sha(clip(id,40)) || !sha(id[24..]) || (expected != "" && expected != id) { fail problem("Unexpected account") }
+    let rules = "{\"groups\":[{\"name\":\"ci\",\"accounts\":[\"codex/${id}\"]}],\"policies\":[{\"name\":\"ocr\",\"accounts\":[],\"groups\":[\"ci\"],\"useAuto\":false,\"requireQuota\":false}],\"projects\":[],\"aliases\":[{\"name\":\"ocr\",\"policy\":\"ocr\",\"models\":[\"codex/example-primary\"]}],\"unmatched\":\"deny\"}"
+    let random = exec("openssl",["rand","-base64","32"])?.trim().replace("+","-").replace("/","_").replace("=","")
+    let key = "rmd-scoped-${random}"
+    let uuid = load("/proc/sys/kernel/random/uuid")?.trim()
+    let scope_key = obj([kv("id",uuid),kv("name","ocr"),kv("key",key),pair("created",std.text.show(std.sys.Clock.wall().ns/1000000)),pair("scope",obj([kv("policy","ocr"),kv("alias","ocr")]))])
+    let proxy = obj(["\"enabled\":true","\"port\":8317","\"lan\":false","\"keys\":[]",pair("scopedKeys",array([scope_key]))])
+    let provider = obj([kv("url","http://127.0.0.1:8317/v1"),kv("api_key",key),kv("model","ocr")])
+    let config = obj([kv("provider","openai-responses"),pair("providers",obj([pair("openai-responses",provider)]))])
+    dir("${store}/.routing")?
+    dir("private")?
+    exclusive("${store}/.routing","rules.json",obj([kv("version",checksum(home,rules)?),pair("routing",rules)]))?
+    exclusive(store,".proxy.json",proxy)?
+    exclusive("private","config.json",config)?
+    let _ = exec("touch",["${store}/.routing-enabled"])?
+}
+fn compact(s: str) -> str {
+    let out = ""
+    let quoted = false
+    let escaped = false
+    for c in s.chars() {
+        if quoted || c > 32 { std.text.push_scalar(mut out,c) }
+        if escaped { escaped = false }
+        else if c == 92 { escaped = true }
+        else if c == 34 { quoted = !quoted }
+    }
+    out
+}
+fn routed(rules: str, section: str, name: str, key: str, add: str) -> str fails { Problem } {
+    let entries: Vec<str> = []
+    let found = false
+    for entry in list(rules,section) {
+        if text(entry,"name") != name { entries.push(entry.clone()); continue }
+        let items = std.json.decode<Vec<str>>(get(entry,key)) catch { _ => fail problem("routing") }
+        let filtered: Vec<str> = []
+        for v in items { if !v.starts_with("claude/") { filtered.push(v.clone()) } }
+        if !add.is_empty() { filtered.push(add.clone()) }
+        entries.push(change(entry,key,std.json.encode(filtered)))
+        found = true
+    }
+    if !found { fail problem("missing route") }
+    change(rules,section,array(entries))
+}
+fn fallback(home: str, store: str, enabled: bool) needs { std.sys.Host } fails { Problem } {
+    let lock = std.sys.Fs.open("${store}/.lock",.ReadWriteCreateNoFollow) catch { _ => fail problem("lock") }
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock,.Exclusive) catch { _ => fail problem("lock") }
+    let path = "${store}/.routing/rules.json"
+    let doc = state_file(path)?
+    let before = compact(get(doc,"routing"))
+    if text(doc,"version") != checksum(home,before)? { fail problem("Routing checksum mismatch") }
+    let login = if enabled { "claude/${identity(home,store,"claude/secondary")?}" } else { "" }
+    let model = if enabled { "claude/example-secondary" } else { "" }
+    let groups = routed(before,"groups","ci","accounts",login)?
+    let after = routed(groups,"aliases","ocr","models",model)?
+    if after != before { save(path,change(change(doc,"routing",after),"version",q(checksum(home,after)?)))? }
+}
