@@ -4,7 +4,7 @@
 
 sOCRates is a private GitHub App that reviews pull requests with Open Code Review (OCR) and compares Git revisions. The owl reports findings and leaves merge decisions to maintainers.
 
-The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts from automatic model review, for the configured repositories in `policy.py`. A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts from automatic model review, for the configured repositories in [the policy](src/policy.blood). A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -26,7 +26,7 @@ A maintainer can use the review command on a draft. A general dispatch never ove
 
 If the worker returns HTTP 502 on the first review, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
 
-The worker declines a range with more than 30 reviewable files before any model call. The limit is `MAX_FILES` in `worker.py` and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
+The worker declines a range with more than 30 reviewable files before any model call. The limit is in [the worker](src/worker.blood) and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
 
 Older ledgers only recorded attempted SHAs. An attempted SHA alone cannot establish a worker 502. Preserve the attempt count and leave unclassified failures spent.
 
@@ -52,13 +52,13 @@ New findings on added lines get a single COMMENT review with up to 20 threads. N
 
 The `OCR / review` status describes successful publication or a review error. It is advisory. Read the finding count, exclusions and verification section before making a merge decision. CI results are a snapshot. Brain checks compare mapped paths on the base and head and flag pages for review.
 
-OCR runs on Git objects with a 540,000 token initial budget and a 270,000 token follow-up budget. It checks the budget between model rounds. Incomplete runs log the reason, exit code, token count, budget and coverage counts without printing source snippets or model output. Only the initial review makes a separate Codex call. It receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
+OCR runs on Git objects with a 540,000 token initial budget and a 270,000 token follow-up budget. It checks the budget between model rounds. Incomplete runs log the reason, token count, budget and coverage counts without printing source snippets or model output. Only the initial review makes a separate Codex call. It receives bounded excerpts from up to 40 reviewable files and up to 15 findings. Impact, confidence and execution steps are model assessments. The import map uses module names. Neither represents execution traces. A missing assessment leaves the original findings available.
 
 ## Independent baseline check
 
 For new eligible heads, `OCR / baseline` compares the Git object IDs and modes
 of every managed file and the generated manifest against the private pins in
-[policy.py](policy.py). The worker reads the head tree without checking it out.
+[the independent pins](src/pins.blood). The worker reads the head tree without checking it out.
 A missing or changed file fails this status even if the PR edits its own
 manifest or reports passing CI. The publisher posts the status after a fresh eligibility check.
 After the cap, new eligible heads still get a Git-only baseline check.
@@ -118,20 +118,39 @@ Use a host with compatible binaries and persistent user services.
 
 ## Temporary Claude fallback
 
-Remuda skips the Codex account while its usage window is exhausted. With no other target it refuses the review, and the notice reads `The model backend did not respond`. `fallback.py on` adds the secondary Claude login and `claude/example-secondary` as the second target. Codex stays first. Choose a local deadline before enabling the fallback.
+Remuda skips the Codex account while its usage window is exhausted. With no other target it refuses the review, and the notice reads `The model backend did not respond`. `bin/socrates fallback on` adds the secondary Claude login and `claude/example-secondary` as the second target. Codex stays first. Choose a local deadline before enabling the fallback.
 
-`ocr-fallback-off.timer` runs `fallback.py off` on 2030-01-01 at 00:00 UTC, or at the next start if the host was down. It retries every minute until it succeeds. Enable the timer before turning the fallback on:
+`ocr-fallback-off.timer` runs `bin/socrates fallback off` on 2030-01-01 at 00:00 UTC, or at the next start if the host was down. It retries every minute until it succeeds. Enable the timer before turning the fallback on:
 
 ```sh
 systemctl --user enable --now ocr-fallback-off.timer
-python3 -B ~/ocr-runner/fallback.py on
+~/ocr-runner/bin/socrates fallback on
 ```
 
-Run `fallback.py off` to end it earlier. Remuda reads the rules on every request, so neither command needs a restart. `configure.py` never enables the fallback.
+Run `bin/socrates fallback off` to end it earlier. Remuda reads the rules on every request, so neither command needs a restart. `bin/socrates configure` never enables the fallback.
+
+## Building and testing
+
+The runtime is Blood 0.0.25. Build on a Linux x86-64-v3 machine with mise and Clang 16 or newer. The [toolchain pin](.mise.toml) sets the binary target to x86-64 for compatibility with the production host. The App uses OpenSSL for signing and curl for HTTPS.
+
+Install kcov, bubblewrap, Git, OpenSSL, unzip and Python 3 for the repository checks. The integration suite needs unprivileged user namespaces and ptrace for a child process. It runs in a private network namespace with a new test key, simulated endpoints and real local Git repositories.
+
+```sh
+mise install
+mise run check
+mise x -- .repo/test
+BASE_REF=origin/main mise run gate
+```
+
+The check builds `target/socrates`. The test task builds a separate instrumented executable and requires at least 98% line coverage. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
 
 ## Updating
 
-Run `python3 -m unittest` and `actionlint` with the custom runner label configured. A Git push updates the workflow only. Deploy the reviewed Python files, Dockerfile, .dockerignore and compose.yaml to the private host directory `~/ocr-runner`. Keep `bin/ocr` executable. Keep the host directory, `state` and `publisher` private (0700), `publisher/token` readable only by the owner (0600), and `dispatch` searchable by the separate runner user (0711). Install changed user units from `systemd/` into `~/.config/systemd/user/` and reload the user manager. When the runner is idle, run `docker compose up -d --build --force-recreate` and verify a scan. Keep the runner volume, which holds the runner registration.
+A push updates workflows only. For an authorized cutover, wait for the private runner to be idle and the current scan to finish. Stop the publisher first. Back up the existing deployment and state with owner-only permissions. Preserve the runner volume, App key, Remuda configuration, `bin/ocr` and all of `state/.ocr-pending`. Never run two publishers against the same state.
+
+Install the verified binary at `~/ocr-runner/bin/socrates`, plus `deploy/service`, `compose.yaml`, `Dockerfile` and `.dockerignore` under the same project root. Keep executables readable by both container users, the host root, state and publisher directories at 0700, the App key at 0600 and the dispatch directory at 0711. Install changed user units from `systemd/` into `~/.config/systemd/user/` and reload the user manager.
+
+Run `docker compose up -d --build --force-recreate` and verify the first scan, runner registration and a manual dispatch. The workflow requires the new binary and launcher. For rollback, stop the publisher, restore the previous service files and workflow, and restart against the latest ledger. Restoring an older ledger can spend an attempt twice.
 
 Keep registration and credentials on the deployment host.
 
@@ -151,9 +170,8 @@ labels in both revisions of `.github/ocr/benchmarks.json`, for example
 `{"startup (ms)":42,"throughput (ops/s)":1200}`. Units are ms, s, bytes, MB or
 ops/s. Use the same hardware, workload and sampling policy. Reports identify
 these as repository-supplied data. CI timing pairs use unique successful jobs
-by app and name at publication. Missing measurements stay absent. Diagrams
-show inferred imports and workflow references, falling back to the review
-flow or mapped documentation when no such edges exist.
+by app and name at publication. Missing measurements stay absent. The report
+shows inferred imports, workflow references and affected documentation.
 
 After the model cap, Git-only results can update a separate `ocr-evidence`
 artifact for the new head. This leaves the last AI review at its own commit.
@@ -161,7 +179,7 @@ For an owner-authored same-repo draft, an operator can request the independent
 baseline and comparison without creating a review or changing its budget.
 
 ```sh
-docker compose exec -T publisher python3 -B /opt/ocr/controller.py draft-evidence REPO NUMBER FULL_SHA
+docker compose exec -T publisher /opt/ocr/socrates draft-evidence REPO NUMBER FULL_SHA
 ```
 
 This command rechecks the owner, draft state, base and head. Use it again
