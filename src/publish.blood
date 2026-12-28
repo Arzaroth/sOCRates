@@ -1,0 +1,119 @@
+namespace socrates
+
+fn added_line(diff: str, line: u64) -> bool {
+    let n: u64 = 0
+    for row in diff.lines() {
+        if row.starts_with("@@") {
+            let parts = row.split(" ")
+            n = 0
+            if parts.len() >= 4 && parts[2].starts_with("+") { n = std.num.parse_u64(parts[2][1..].clone().split(",")[0]) ?? 0 }
+        } else if n > 0 && (row.starts_with("+") || row.starts_with(" ")) {
+            if n == line { return row.starts_with("+") }
+            if n == std.u64.MAX { return false }
+            n += 1
+        }
+    }
+    false
+}
+fn inline_rows(mut result: str, files: Vec<str>) -> Vec<str> {
+    let entries: Vec<str> = []
+    let comments: Vec<str> = []
+    for finding in list(result,"comments") {
+        let f = finding.clone()
+        let path = text(f,"path")
+        let line = number(f,"start_line")
+        if text(f,"state") == "New" && entries.len() < 20 {
+            for file in files {
+                if text(file,"filename") == path && added_line(text(file,"patch"),line) {
+                    let body = block("${text(f,"severity")} · ${clip(clean(text(f,"content")),5000)}")
+                    entries.push(obj([kv("path",path),num("line",line),kv("side","RIGHT"),kv("body",body)]))
+                    f = change(f,"inline","true")
+                    break
+                }
+            }
+        }
+        comments.push(f)
+    }
+    result = change(result,"comments",array(comments))
+    entries
+}
+fn durations(checks: Vec<str>) -> str {
+    let out = "{}"
+    let seen: Vec<str> = []
+    for c in checks {
+        let key = "${number(get(c,"app"),"id")}:${text(c,"name")}"
+        if has(seen,key) { out = change(out,key,""); continue }
+        seen.push(key.clone())
+        if text(c,"conclusion") != "success" { continue }
+        let start = std.time.parse_rfc3339(text(c,"started_at")) catch { std.Malformed { .. } => continue }
+        let end = std.time.parse_rfc3339(text(c,"completed_at")) catch { std.Malformed { .. } => continue }
+        if start.ns >= 0 && end.ns >= start.ns { out = change(out,key,std.text.show((end.ns-start.ns)/1000000000)) }
+    }
+    out
+}
+fn checks(home: str, p: Pull, mut r: str) needs { std.sys.Host } {
+    let root = "${p.root}/commits"
+    let runs = list(read_api(home,"${root}/${p.head}/check-runs?per_page=100") ?? "{}","check_runs")
+    let statuses = list(read_api(home,"${root}/${p.head}/status") ?? "{}","statuses")
+    let summary_rows: Vec<str> = []
+    for c in runs {
+        let state = if text(c,"conclusion") != "" { text(c,"conclusion") } else { text(c,"status") }
+        summary_rows.push(obj([kv("name",text(c,"name")),kv("state",state)]))
+    }
+    for c in statuses {
+        if text(c,"context") != "OCR / review" { summary_rows.push(obj([kv("name",text(c,"context")),kv("state",text(c,"state"))])) }
+    }
+    r = change(r,"checks",array(summary_rows))
+    let comparison = get(r,"comparison")
+    let base = text(comparison,"from")
+    let now = durations(runs)
+    if sha(base) && now != "{}" {
+        let old = durations(list(read_api(home,"${root}/${base}/check-runs?per_page=100") ?? "{}","check_runs"))
+        let pairs: Vec<str> = []
+        for k in keys(now) {
+            if get(old,k) != "" && pairs.len() < 12 { pairs.push(array([q(k),get(old,k),get(now,k)])) }
+        }
+        r = change(r,"comparison",change(comparison,"ci",array(pairs)))
+    }
+}
+fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str needs { std.sys.Host } fails { Problem } {
+    let r = input.clone()
+    checks(home,p,mut r)
+    let entries = if list(r,"comments").is_empty() { Vec.new<str>() } else { inline_rows(mut r,pages(home,"${p.path}/files")?) }
+    let report = artifact(p,r,history)
+    let _ = latest(home,p,skip)?
+    let name = if yes(r,"evidence_only") { "ocr-evidence" } else { "ocr-review" }
+    let data = obj([kv("body",report),kv("commit_oid",p.head),kv("type","embedded_html")])
+    let info = api(home,"${p.path}/artifacts/${name}","PUT",data) catch {
+        Problem { message } => { if !has(["http 403","http 404","http 413","http 422"],message) { fail problem(message) }; "" }
+    }
+    let url = "https://github.com/example-owner/${p.repo}/pull/${p.id}"
+    let link = if number(info,"number") > 0 { "${url}/artifacts/${number(info,"number")}" } else { "" }
+    if yes(r,"evidence_only") { return link }
+    let inline = false
+    if !entries.is_empty() {
+        let marker = "<!-- ocr-inline-v1 ${p.head} -->"
+        let path = "${p.path}/reviews"
+        inline = marked(pages(home,path)?,marker)
+        if !inline {
+            let _ = latest(home,p,skip)?
+            let request = obj([kv("commit_id",p.head),kv("event","COMMENT"),pair("comments",array(entries)),kv("body","${marker}\nsOCRates · ${entries.len()} new inline findings")])
+            let posted = api(home,path,"POST",request) catch {
+                Problem { message } => { if !has(["http 403","http 422"],message) { fail problem(message) }; "" }
+            }
+            inline = posted != ""
+        }
+    }
+    let comments = latest(home,p,skip)?
+    upsert(home,p,comments,summary(p,r,link,inline),false,true)?
+    if link.is_empty() { url } else { link }
+}
+fn decline(home: str, p: Pull, report: str, retry: bool) needs { std.sys.Host } fails { Problem } {
+    let comments = latest(home,p,false)?
+    let reason = cause(report)
+    let action = if yes(report,"too_large") { "No review attempt was used. Split the change to get under the limit. A new commit or base is checked again." }
+        else if retry { "The second and final attempt runs on this commit at the next scan." }
+        else { "No model review attempts remain for this PR. New commits only get Git evidence." }
+    status(home,p,"error","Not reviewed · ${reason}","",false)?
+    upsert(home,p,comments,"### sOCRates · Not reviewed\n\n\x60${clip(p.head,12)}\x60 · ${reason}\n\n${action}",true,true)?
+}

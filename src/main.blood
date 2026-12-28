@@ -31,7 +31,16 @@ fn serve_job() -> u8 needs { std.sys.Host } fails { Problem } {
 }
 fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { Problem } {
     if args == ["worker"] { return serve_job()? }
-    fail problem("expected worker")
+    let home = temp()?
+    defer discard(home)
+    if args == ["scan"] { scan(home)? }
+    else if args == ["smoke"] {
+        let r = worker_request(home,obj([pair("smoke","true")]))?
+        if !acceptable(r) || text(r,"analysis") == "" || list(r,"comments").is_empty() { fail problem("smoke") }
+    } else if args.len() == 4 && args[0] == "draft-evidence" {
+        draft_evidence(home,args[1],std.num.parse_u64(args[2]) ?? 0,args[3])?
+    } else { fail problem("expected worker, scan, smoke or draft-evidence") }
+    0
 }
 pub fn main() -> u8 needs { std.sys.Host } {
     run(std.os.args()) catch { Problem { message } => { std.sys.Stdio.eprintln(message); 1 } }

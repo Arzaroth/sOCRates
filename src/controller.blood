@@ -1,0 +1,168 @@
+namespace socrates
+
+fn state_file(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let exists = std.sys.Fs.exists(path) catch { _ => fail problem("stat") }
+    if !exists { return "" }
+    let data = load(path)?.trim()
+    if !valid(data) || !data.starts_with("{") { fail problem("bad history") }
+    for key in ["attempted","history"] {
+        let v = get(data,key)
+        if v != "" && !v.starts_with("[") { fail problem("bad ledger") }
+    }
+    data
+}
+fn job(p: Pull) -> str {
+    obj([kv("repo",p.repo),kv("base",p.base),kv("head",p.head)])
+}
+fn worker_request(home: str, request: str) -> str needs { std.sys.Host } fails { Problem } {
+    http(home,"http://worker:8080/review","","POST",request,1200)?
+}
+fn acceptable(r: str) -> bool {
+    yes(r,"skipped") || (get(r,"failed") == "0" && number(r,"files") > 0 && get(r,"comments").starts_with("["))
+}
+fn announce(home: str, p: Pull, path: str, state: str) needs { std.sys.Host } fails { Problem } {
+    let notice = get(state,"notice")
+    if text(notice,"head") == p.head {
+        decline(home,p,get(notice,"report"),yes(notice,"retry"))?
+        save(path,change(state,"notice",""))?
+    }
+}
+fn recover(home: str, p: Pull, path: str, old: str, skip: bool) needs { std.sys.Host } fails { Problem } {
+    let state = old.clone()
+    if !skip && text(state,"skipped") == p.head {
+        status(home,p,"error","Not reviewed · No attempts remain","",false)?
+        state = change(change(state,"skipped",""),"baseline_head",q(p.head))
+        save(path,state)?
+    }
+    let published = false
+    for row in list(state,"history") { if text(row,"head") == p.head { published = true } }
+    if !published && !skip && has(list(state,"attempted"),q(p.head)) && text(state,"baseline_head") != p.head {
+        let baseline = worker_request(home,change(job(p),"baseline_only","true")) ?? "{}"
+        if yes(baseline,"baseline_only") {
+            let _ = latest(home,p,false)?
+            publish_baseline(home,p,baseline)?
+            state = change(state,"baseline_head",q(p.head))
+            save(path,state)?
+        }
+    }
+    if !skip { announce(home,p,path,state)? }
+}
+fn obtain(home: str, p: Pull, file: str, state: str, pending: str, next: Plan, skip: bool) -> str needs { std.sys.Host } fails { Problem } {
+    let path = "${file}.history"
+    let request = job(p)
+    match next {
+        .Done => { recover(home,p,path,state,skip)?; return "" },
+        .Cached => { return get(pending,"result") },
+        .Baseline => { request = change(change(request,"baseline_only","true"),"evidence_only","true") },
+        .Initial => {},
+        .Followup { previous } => { request = change(request,"previous",q(previous)) },
+    }
+    let model = !yes(request,"baseline_only")
+    let saved = if model { reserve(state,pending,p.head) } else { state.clone() }
+    if model { save(path,saved)? }
+    let response = worker_request(home,request) ?? "{}"
+    let too_large = yes(response,"too_large")
+    if too_large && model { save(path,state)? }
+    if !too_large && !yes(response,"baseline_only") && (!model || !acceptable(response)) {
+        if !skip {
+            let retry = model && attempts(state,pending).is_empty() && text(response,"error") == "502"
+            let report = get(response,"report")
+            let notice = obj([kv("head",p.head),pair("retry",std.json.encode(retry)),pair("report",if report != "" { report.clone() } else { "{}" })])
+            let failed = change(change(saved,"skipped",""),"notice",notice)
+            if retry { failed = change(failed,"worker_502",q(p.head)) }
+            save(path,failed)?
+            announce(home,p,path,failed)?
+        }
+        fail problem("worker")
+    }
+    let result = response.clone()
+    if get(request,"previous") != "" { result = change(result,"previous",get(request,"previous")) }
+    if skip { return change(result,"skip","true") }
+    save(file,obj([kv("head",p.head),kv("base",p.base),pair("result",result)]))?
+    result
+}
+fn finish(home: str, p: Pull, file: str, input: str, skip: bool) needs { std.sys.Host } fails { Problem } {
+    let path = "${file}.history"
+    let state = change(change(state_file(path)?,"notice",""),"skipped","")
+    let comments = latest(home,p,skip)?
+    let result = input.clone()
+    publish_baseline(home,p,result)?
+    if yes(result,"too_large") {
+        decline(home,p,result,false)?
+        state = change(state,"too_large",array([q(p.head),q(p.base)]))
+    } else if yes(result,"baseline_only") {
+        if text(result,"reason") == "range" { decline(home,p,result,false)? }
+        if yes(result,"evidence_only") { let _ = publish(home,p,result,[],skip) ?? "" }
+        if skip {
+            status(home,p,"success","Skipped by the PR description","",false)?
+            upsert(home,p,comments,"\x60${clip(p.head,12)}\x60 · Model review skipped by the PR description.",true,false)?
+            state = change(change(state,"too_large",""),"skipped",q(p.head))
+        } else { state = change(state,"baseline_head",q(p.head)) }
+    } else {
+        if !acceptable(result) { fail problem("partial review") }
+        let issues = classify(home,mut result,get(state,"issues"))?
+        let history: Vec<str> = []
+        let old = list(state,"history")
+        for i in 0..old.len() { if old.len()-i <= 29 { history.push(old[i].clone()) } }
+        let n = list(result,"comments").len()
+        history.push(obj([kv("head",p.head),num("count",n),kv("verdict",verdict(result))]))
+        let link = publish(home,p,result,history,skip)?
+        state = change(change(state,"history",array(history)),"issues",issues)
+        save(path,state)?
+        remove(file)?
+        status(home,p,"success","${verdict(result)} · ${number(result,"files")} reviewed · ${number(result,"excluded")} excluded · ${n} findings",link,false)?
+        upsert(home,p,comments,"Superseded by the review of \x60${clip(p.head,12)}\x60.",true,false) catch { Problem { .. } => std.sys.Stdio.eprintln("Notice unavailable") }
+        return
+    }
+    save(path,state)?
+    remove(file)?
+}
+fn process(home: str, directory: str, p: Pull, item: str) needs { std.sys.Host } fails { Problem } {
+    let file = "${directory}/${p.repo}-${p.id}"
+    let path = "${file}.history"
+    let .Some(access) = eligible(home,p,item)? else { return }
+    let pending = state_file(file)?
+    let state = state_file(path)?
+    let missing = state == "" && marked(access.comments,p.prefix)
+    if get(state,"attempted") == "" {
+        state = change(state,"attempted",array(attempts(state,pending)))
+        if missing { state = change(state,"blocked","true") }
+        if missing || pending != "" { save(path,state)? }
+    }
+    let next = plan(state,pending,p.head,p.base,access.skip)
+    let result = obtain(home,p,file,state,pending,next,access.skip)?
+    if result == "" { return }
+    finish(home,p,file,result,access.skip) catch {
+        Problem { message } => {
+            if message != "stale" { status(home,p,"error","Review or publication incomplete","",false)? }
+            fail problem(message)
+        }
+    }
+}
+fn draft_evidence(home: str, repo: str, id: u64, head: str) needs { std.sys.Host } fails { Problem } {
+    if !has(repos(),repo) || id == 0 || !sha(head) { fail problem("draft") }
+    let item = read_api(home,"repos/example-owner/${repo}/pulls/${id}")?
+    let p = pull(repo,item,true)?
+    if p.head != head || !current(p,item) || !owner_draft(p,item) { fail problem("draft") }
+    let result = worker_request(home,change(change(job(p),"baseline_only","true"),"evidence_only","true"))?
+    if !yes(result,"baseline_only") { fail problem("draft") }
+    let _ = latest(home,p,true)?
+    publish_baseline(home,p,result)?
+    if yes(result,"evidence_only") { let _ = publish(home,p,result,[],true)? }
+}
+fn scan(home: str) needs { std.sys.Host } fails { Problem } {
+    let root = std.sys.Env.var("HOME").unwrap_or("")
+    if root == "" { fail problem("HOME") }
+    let directory = "${root}/.ocr-pending"
+    dir(directory)?
+    let failed = false
+    for repo in repos() {
+        let items = pages(home,"repos/example-owner/${repo}/pulls") catch { Problem { message } => { std.sys.Stdio.eprintln("${repo} ${message}"); failed = true; continue } }
+        for item in items {
+            let p = pull(repo,item,false)?
+            compare(home,directory,p,item) catch { Problem { message } => std.sys.Stdio.eprintln("Comparison unavailable ${message}") }
+            process(home,directory,p,item) catch { Problem { message } => { std.sys.Stdio.eprintln("${repo} #${p.id} ${message}"); failed = true } }
+        }
+    }
+    if failed { fail problem("scan failed") }
+}
