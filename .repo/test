@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+blood test --frozen
+mkdir -p target
+blood build --frozen --dev --symbols -o target/measured
+tests/run target/measured

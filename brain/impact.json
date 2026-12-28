@@ -1,0 +1,18 @@
+{
+  "brain/architecture/services.md": [
+    "Dockerfile",
+    "compose.yaml",
+    "deploy/*",
+    "systemd/*",
+    "src/routing.blood",
+    "src/main.blood",
+    "src/io.blood",
+    "tests/run",
+    ".github/workflows/ocr.yml"
+  ],
+  "brain/features/reviews.md": [
+    "src/*.blood",
+    "tests/*.py",
+    ".repo/scenario.py"
+  ]
+}

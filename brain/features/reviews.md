@@ -1,0 +1,11 @@
+# Review lifecycle
+
+The publisher accepts trusted human authors or an exact-head maintainer command. It ignores draft PRs unless an authorized command names that head. A skip line leaves the independent baseline active. An approved command takes precedence over a skip.
+
+A PR gets at most two model attempts. A worker 502 on the first attempt can use the second attempt on that same head. A published initial review permits one stricter delta on a linear descendant. A range that crosses a merge or a rebase gets Git evidence only. A preview over 30 files restores the reservation. Old histories, missing history with a public marker, unpublished results and skipped heads each have their own recovery path.
+
+The publisher checks the current base, head and eligibility before posting. A cached result survives publication failure. New findings get at most 20 inline discussions. The summary remains available if GitHub rejects the artifact. The independent Git check uses reviewed object IDs and modes. The paired CI artifact has separate provenance, size, digest and image checks.
+
+## Sources
+
+[Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../tests/integration.py).
