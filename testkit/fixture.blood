@@ -90,6 +90,8 @@ priv fn github(scenario: str, url: str, body: str) -> str needs { std.sys.Host }
     let data = "{}"
     let status: u64 = 200
     if url.ends_with("/access_tokens") {
+        assert url.ends_with("/app/installations/10002/access_tokens")
+        assert socrates.get(body,"repositories") == r#"["demo","sample"]"#
         let perms = std.json.decode<Map<str,str>>(socrates.get(body,"permissions")) catch { _ => fail socrates.problem("missing permissions") }
         assert perms.len() == 3
         assert perms.get_cloned("actions") == .Some("read")
@@ -97,6 +99,7 @@ priv fn github(scenario: str, url: str, body: str) -> str needs { std.sys.Host }
         assert perms.get_cloned("statuses") == .Some("write")
         data = r#"{"token":"fixture"}"#
     } else if url.contains("/pulls?") {
+        assert url.contains("/repos/example-owner/")
         data = if url.contains("/demo/") { "[${pr}]" } else { "[]" }
     } else if url.contains("/actions/artifacts?") {
         if scenario == "compare" {

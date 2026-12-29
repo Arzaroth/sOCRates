@@ -63,3 +63,13 @@ test "reject incomplete runs and sanitize untrusted prose" {
     assert html("<script>") == "&lt;script&gt;"
     assert !block("@owner").contains("@")
 }
+
+test "configuration cannot broaden trust or escape a directory" {
+    for name in ["","..",".","a/b","x y","a?b","x#frag","%2f","demo,other","a\nb"] {
+        assert !component(name)
+    }
+    assert component("a-b.c_9")
+    assert !publisher("{}","",0)
+    assert !publisher("{\"login\":\"someone\"}","other",10003)
+    assert !skipped("{\"body\":\"@unconfigured skip\"}",["/socrates"])
+}

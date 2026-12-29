@@ -70,6 +70,12 @@ priv fn launch(scenario: str, args: Vec<str>, input: str, success: bool) -> str
     let words: Vec<str> = ["--include-pattern=/src/", "/work/cov", "/socrates"]
     for a in args { words.push(a.clone()) }
     let cmd = socrates.run_cmd("/coverage",words,60,"")
+    if scenario == "missing" || scenario == "unsafe" || scenario == "invalid-id" {
+        let vars: Vec<str> = ["PATH=/usr/local/bin:/usr/bin:/bin","HOME=/work","SOCRATES_OWNER=example-owner"]
+        if scenario == "unsafe" { vars.push("SOCRATES_REPOSITORIES=../sample") }
+        if scenario == "invalid-id" { vars.push("SOCRATES_REPOSITORIES=demo"); vars.push("SOCRATES_APP_ID=0") }
+        cmd.env = .Some(vars)
+    }
     let options = std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Capture,
         own_group: true, reset_sigpipe: true,
@@ -268,7 +274,7 @@ priv fn routing() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoErr
     let _ = launch("setup",["fallback","on"],"",true)?
     let enabled = socrates.get(socrates.load(path)?,"routing")
     let models = socrates.list(socrates.list(enabled,"aliases")[0],"models")
-    assert models[models.len()-1].starts_with("\"claude/")
+    assert models == [socrates.q("codex/example-primary"),socrates.q("claude/example-secondary")]
     let _ = launch("setup",["fallback","off"],"",true)?
     let restored = socrates.get(socrates.load(path)?,"routing")
     for key in socrates.keys(original) { assert socrates.get(original,key) == socrates.get(restored,key) }
@@ -299,6 +305,10 @@ test "coverage floor uses exact counts" {
 
 pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
     std.sys.Stdio.write_out("Worker scope, budgets and evidence\n")?
+    for scenario in ["missing","unsafe","invalid-id"] {
+        let _ = launch(scenario,["scan"],"",false)?
+        assert events("")?.is_empty()
+    }
     let h = repository()?
     h.result = review(h)?
     socrates.save("result",h.result)?
