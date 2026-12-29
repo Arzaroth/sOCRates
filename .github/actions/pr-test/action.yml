@@ -44,3 +44,5 @@ runs:
       run: mise x -- .repo/test
     - shell: bash
       run: docker compose config --quiet
+    - shell: bash
+      run: docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet

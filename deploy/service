@@ -8,6 +8,15 @@ case "$1" in
     socat TCP-LISTEN:8080,reuseaddr,fork,max-children=1 EXEC:"$bot worker" &
     ;;
   publisher)
+    if [[ -n ${DASHBOARD_DIR:-} ]]; then
+      (
+        while true; do
+          date +%s >"$DASHBOARD_DIR/.beat" && mv "$DASHBOARD_DIR/.beat" "$DASHBOARD_DIR/heartbeat.json" ||
+            echo "Dashboard heartbeat unavailable" >&2
+          sleep 30
+        done
+      ) &
+    fi
     rm -f /dispatch/scan.sock
     socat UNIX-LISTEN:/dispatch/scan.sock,mode=0666,reuseaddr,fork,max-children=1 EXEC:"/opt/ocr/service manual" &
     (

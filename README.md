@@ -121,6 +121,24 @@ bin/socrates fallback on
 
 The primary model stays first. Use `bin/socrates fallback off` to end fallback early. The timer also handles a missed deadline when the host resumes.
 
+## Private review dashboard
+
+The optional dashboard lists open PRs, retains up to 100 archived revisions and shows publisher health. Search by repository, PR number or commit. Choose a revision to see the review trail, the two-attempt budget and the independent managed-file comparison. A matching baseline alone says nothing about model coverage. Follow GitHub links to verify the report and status before merging.
+
+Build the static files on the build machine with the pinned Node and pnpm versions.
+
+```sh
+mise x -- pnpm --dir web install --frozen-lockfile
+mise x -- pnpm --dir web build
+docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet
+```
+
+For a separately authorized deployment, include `web/dist/`, [the overlay](compose.dashboard.yaml) and [the Caddy configuration](deploy/Caddyfile) alongside the updated service and binary. Create `dashboard/` with mode 0700 owned by container UID and GID 1000, accounting for namespace mapping under rootless Docker. Both containers use that identity. Set `MERGEVAL_ORIGIN` to the private HTTPS origin in deployment configuration to enable cross-links. Leave it unset to hide them.
+
+Include both Compose files in order for service operations. The overlay binds Caddy to `127.0.0.1:8318` by default. Override the host port with `DASHBOARD_PORT`. Use a private SSH tunnel or an authenticated reverse proxy. Caddy has no built-in sign-in here. The default Compose configuration leaves the dashboard off.
+
+The feed becomes available on the first scan. If the screen reports stale data, check publisher logs, directory permissions and the scan times on Health. Removing the overlay and recreating the publisher disables exports without changing review history. See [the dashboard contract](brain/features/dashboard.md).
+
 ## Building and testing
 
 The runtime is Blood 0.0.25. Build on a Linux x86-64-v3 machine with mise and Clang 16 or newer. The [toolchain pin](.mise.toml) sets the binary target to x86-64 for compatibility with the production host. The App uses OpenSSL for signing and curl for HTTPS.
@@ -134,7 +152,7 @@ mise x -- .repo/test
 BASE_REF=origin/main mise run gate
 ```
 
-The check builds `target/socrates`. The test task runs the [Blood unit tests](src/policy_tests.blood), builds a separate application binary with debug symbols and runs the [Blood integration suite](testkit/integration.blood) with [compiled fixtures](testkit/fixture.blood). The suite checks kcov's line counts against a 98% floor for the application. Python remains in the shared repository checks and the [PR evidence adapter](.repo/scenario.py), which also handles pre-Blood comparison bases. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
+The check builds `target/socrates`. The test task builds the Vue dashboard and runs the [Blood unit tests](src/policy_tests.blood), builds a separate application binary with debug symbols and runs the [Blood integration suite](testkit/integration.blood) with [compiled fixtures](testkit/fixture.blood). The suite checks kcov's line counts against a 98% floor for the application. Python remains in the shared repository checks and the [PR evidence adapter](.repo/scenario.py), which also handles pre-Blood comparison bases. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
 
 ### PR notifications
 

@@ -1,4 +1,6 @@
 [tools]
+node = "24.22.2"
+pnpm = "11.28.11"
 "github:anomalyco/blood" = "0.0.25"
 
 [env]

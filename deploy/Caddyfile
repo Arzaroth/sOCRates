@@ -1,0 +1,34 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	header {
+		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		Cache-Control no-store
+	}
+	@feed path /data/reviews.json /data/heartbeat.json
+	handle @feed {
+		uri strip_prefix /data
+		root * /data-feed
+		header X-Mergeval-Origin "{env.MERGEVAL_ORIGIN}"
+		file_server
+	}
+	handle /assets/* {
+		root * /srv
+		file_server
+	}
+	@pages path / /history /health /reviews/*
+	handle @pages {
+		root * /srv
+		rewrite * /index.html
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
