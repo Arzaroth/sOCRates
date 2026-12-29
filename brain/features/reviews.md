@@ -6,6 +6,8 @@ A PR gets at most two model attempts. A worker 502 on the first attempt can use 
 
 The publisher checks the current base, head and eligibility before posting. A cached result survives publication failure. New findings get at most 20 inline discussions. The summary remains available if GitHub rejects the artifact. The independent Git check uses reviewed object IDs and modes. The paired CI artifact has separate provenance, size, digest and image checks.
 
+The [worker](../../src/worker.blood) supplies the same [Blood include rule](../decisions/DEC-20261229-103fc1-blood-review.md) to OCR preview and review. It writes the rule outside the Git repository. Blood files count toward the 30-file limit alongside other languages.
+
 ## Sources
 
 [Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../testkit/integration.blood).

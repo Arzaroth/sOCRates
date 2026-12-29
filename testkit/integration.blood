@@ -116,7 +116,11 @@ priv fn review(h: History) -> str needs { std.sys.Host } fails { socrates.Proble
     let _ = launch("invalid",["worker"],"wrong",false)?
     let invalid = socrates.change(h.request,"repo","\"outside\"")
     assert socrates.text(job("invalid",invalid,502)?,"reason") == "failed"
-    assert socrates.number(job("smoke",r#"{"smoke":true}"#,200)?,"files") == 1
+    let smoke = job("smoke",r#"{"smoke":true}"#,200)?
+    assert socrates.number(smoke,"files") == 1
+    let findings = socrates.list(smoke,"comments")
+    assert findings.len() == 1 && socrates.text(findings[0],"path") == "maths.blood"
+    assert socrates.number(findings[0],"start_line") == 3
     let only = socrates.change(h.request,"baseline_only","true")
     assert socrates.yes(job("only",only,200)?,"baseline_only") && events("")?.is_empty()
     let evidence = job("static",socrates.change(only,"evidence_only","true"),200)?

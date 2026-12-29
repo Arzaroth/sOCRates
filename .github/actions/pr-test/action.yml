@@ -21,6 +21,23 @@ runs:
         cmake -S kcov -B out -DCMAKE_INSTALL_PREFIX=/usr
         cmake --build out -j 4
         sudo cmake --install out
+    - name: Verify the unprivileged test sandbox
+      if: runner.environment == 'github-hosted'
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        if ! bwrap --unshare-net --ro-bind / / /bin/true; then
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo tee /etc/apparmor.d/blood-test-bwrap >/dev/null <<'EOF'
+        abi <abi/4.0>,
+        include <tunables/global>
+        profile blood-test-bwrap /usr/bin/bwrap flags=(unconfined) {
+          userns,
+        }
+        EOF
+          sudo apparmor_parser -r /etc/apparmor.d/blood-test-bwrap
+          bwrap --unshare-net --ro-bind / / /bin/true
+        fi
     - shell: bash
       run: mise run check
     - shell: bash
