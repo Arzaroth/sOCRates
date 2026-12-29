@@ -8,6 +8,8 @@ Host commands create a scoped project configuration or change the fallback under
 
 The [integration driver](../../testkit/integration.blood) launches the compiled service under kcov. Bubblewrap mounts one [Blood fixture executable](../../testkit/fixture.blood) at the Git, OCR and curl paths. The Git fixture redirects fetches to a local repository. The other fixtures serve deterministic responses without reaching providers.
 
+The [PR workflow](../../.github/workflows/evidence.yml) runs the [Blood test action](../../.github/actions/pr-test/action.yml), baseline checks and comparison as independent jobs. They share cancellation and one Actions result. The disposable CI runner has no access to the production dispatch socket. The [push workflow](../../.github/workflows/test.yml) reuses the test action. The [audit workflow](../../.github/workflows/baseline.yml) handles scheduled and manual runs.
+
 ## Sources
 
 [Compose](../../compose.yaml), [launcher](../../deploy/service), [worker](../../src/worker.blood), [GitHub](../../src/github.blood), [routing](../../src/routing.blood), [test sandbox](../../tests/run).

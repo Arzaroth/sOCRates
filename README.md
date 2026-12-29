@@ -144,6 +144,12 @@ BASE_REF=origin/main mise run gate
 
 The check builds `target/socrates`. The test task runs the [Blood unit tests](src/policy_tests.blood), builds a separate application binary with debug symbols and runs the [Blood integration suite](testkit/integration.blood) with [compiled fixtures](testkit/fixture.blood). The suite checks kcov's line counts against a 98% floor for the application. Python remains in the shared repository checks and the [PR evidence adapter](.repo/scenario.py), which also handles pre-Blood comparison bases. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
 
+### PR notifications
+
+One [PR checks run](.github/workflows/evidence.yml) starts independent `test`, `baseline` and `compare` jobs. GitHub sends one Actions result per run to subscribers. A new commit cancels the previous run. Marking a draft ready reruns all three checks. Pushes to main reuse the [Blood test action](.github/actions/pr-test/action.yml), and weekly and manual audits still run separately.
+
+The baseline manifest remembers `--group-pr-checks`. Use a version of new-repo that supports this option when syncing.
+
 ### Dedicated CI runner
 
 The private repository routes tests, comparison and baseline jobs through the Actions variable `PRIVATE_RUNNER` set to `["self-hosted","isolated-build"]`. The host starts a fresh Ubuntu 24.04 VM for each job with a repository-scoped just-in-time registration. The VM has four CPUs, 8 GiB of RAM and a disposable disk. It has no host mounts, Docker socket, publisher socket or App key. The guest uses Docker Compose only to validate configuration.

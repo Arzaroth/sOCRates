@@ -8,7 +8,8 @@
     "src/main.blood",
     "src/io.blood",
     "tests/run",
-    ".github/workflows/ocr.yml"
+    ".github/workflows/*.yml",
+    ".github/actions/pr-test/action.yml"
   ],
   "brain/features/reviews.md": [
     "src/*.blood",
