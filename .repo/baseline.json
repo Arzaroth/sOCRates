@@ -2,8 +2,8 @@
   "version": 2,
   "files": {
     ".claude/skills/brain/SKILL.md": "8f0040aa2be80ea662d1a90569e1fe95b8afc0de0f7b41c273edad9fcf587c89",
-    ".github/workflows/baseline.yml": "8b80f52062fd7d3f1728fbfc2ec56463258963cae4316251142a19f1232f61e6",
-    ".github/workflows/evidence.yml": "fa0c243eea7becde5f6a826ddc8ac764b06ba7563c654eeed57995f43758d8d6",
+    ".github/workflows/baseline.yml": "41fa096cf24b103bf9fc002358dad24db8b09fb19cbd64885a8acbe28cfc48f2",
+    ".github/workflows/evidence.yml": "1dc00483319c207979f4edcb181d729b5e17784c8b579a64f12b26c4597da6e0",
     ".repo/betterleaks.toml": "a34caf0f86a025dc50be207bf4f358e7c08b441068405748b286259e3fab94bc",
     ".repo/brain.py": "b935348e43ce3017c8f0133281b785dfc0ff91a9f5b049e11ca0fd047f8dd286",
     ".repo/decisions.py": "9aebcc712675d89ecda09ac33fc4b0b01a0bcd64a6322bde0d34b3fc1e7ff1e6",
@@ -28,5 +28,6 @@
     "mise-tasks/decision",
     "mise-tasks/gate",
     "mise-tasks/why"
-  ]
+  ],
+  "group_pr_checks": true
 }

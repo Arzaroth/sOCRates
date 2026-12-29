@@ -1,6 +1,5 @@
 name: Blood
 on:
-  pull_request:
   push:
     branches: [main]
 permissions:
@@ -13,40 +12,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
-        with:
-          version: 2026.12.6
-          cache: false
-      - name: Install dependencies on GitHub-hosted runners
-        if: runner.environment == 'github-hosted'
-        working-directory: ${{ runner.temp }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap clang zip unzip cmake libcurl4-openssl-dev libdw-dev libelf-dev zlib1g-dev libssl-dev libiberty-dev binutils-dev
-          curl -fsSL --retry 2 https://codeload.github.com/SimonKagstrom/kcov/tar.gz/a39874f938ce13f7a65f253120d1ec946b349ffe -o kcov.tgz
-          echo 'dac01569171979477b500924be264d2a1bc649dae6010536228cbb319344d516  kcov.tgz' | sha256sum -c
-          mkdir kcov
-          tar -C kcov --strip-components=1 -xzf kcov.tgz
-          cmake -S kcov -B out -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build out -j 4
-          sudo cmake --install out
-      - name: Verify the unprivileged test sandbox
-        if: runner.environment == 'github-hosted'
-        working-directory: ${{ runner.temp }}
-        run: |
-          if ! bwrap --unshare-net --ro-bind / / /bin/true; then
-            test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-            sudo tee /etc/apparmor.d/blood-test-bwrap >/dev/null <<'EOF'
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile blood-test-bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-          }
-          EOF
-            sudo apparmor_parser -r /etc/apparmor.d/blood-test-bwrap
-            bwrap --unshare-net --ro-bind / / /bin/true
-          fi
-      - run: mise run check
-      - run: mise x -- .repo/test
-      - run: docker compose config --quiet
-      - run: docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet
+      - uses: ./.github/actions/pr-test

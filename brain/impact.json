@@ -1,6 +1,5 @@
 {
   "brain/architecture/services.md": [
-    ".github/workflows/test.yml",
     "Dockerfile",
     "compose.yaml",
     "compose.dashboard.yaml",
@@ -10,6 +9,8 @@
     "src/main.blood",
     "src/io.blood",
     "tests/run",
+    ".github/workflows/*.yml",
+    ".github/actions/pr-test/action.yml",
     "deployment.env.example"
   ],
   "brain/features/dashboard.md": [
