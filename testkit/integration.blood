@@ -159,6 +159,32 @@ priv fn initial(requests: Vec<str>, h: History) -> bool {
         socrates.text(request,"base") == h.base && socrates.text(request,"head") == h.head
 }
 
+priv fn dashboard(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let title = "Revisit rmd-scoped-0123456789abcdefghijk"
+    let pr = socrates.change(socrates.change(h.pr,"title",socrates.q(title)),"body",socrates.q("private-body"))
+    assert initial(scan("normal",pr,true)?,h)
+    let raw = socrates.load("reviews.json")?
+    assert !raw.contains("private-body") && !raw.contains("rmd-scoped-") && !raw.contains("Wrong sign")
+    let first = std.json.decode<socrates.Board>(raw) catch { _ => fail socrates.problem("dashboard") }
+    assert first.revisions.len() == 1 && first.finished >= first.scan
+    let row = first.revisions[0].clone()
+    assert row.head == h.head && row.repoId == "90001" && row.number == 7
+    assert row.review == "published" && row.published == [h.head.clone()] && row.findings == 1
+    assert row.attempts == [h.head.clone()] && row.baseline == "changed"
+    let next = pr.replace(h.head,h.middle)
+    let _ = scan("patch",next,true)?
+    let revisions = socrates.list(socrates.load("reviews.json")?,"revisions")
+    assert revisions.len() == 2 && !socrates.yes(revisions[0],"open") && socrates.yes(revisions[1],"open")
+    assert socrates.text(revisions[0],"head") == h.head && socrates.text(revisions[1],"head") == h.middle
+    assert socrates.list(revisions[1],"published") == [socrates.q(h.head),socrates.q(h.middle)]
+    reset("")?
+    socrates.remove("reviews.json")?
+    socrates.dir("reviews.json")?
+    assert initial(scan("normal",pr,true)?,h)
+    std.sys.Fs.remove_tree("reviews.json")?
+    reset("")?
+}
+
 priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
     let _ = launch("smoke",["smoke"],"",true)?
     assert initial(scan("normal",h.pr,true)?,h)
@@ -188,6 +214,7 @@ priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem,
 priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
     reset("")?
     assert initial(scan("retry",h.pr,false)?,h)
+    assert socrates.text(socrates.list(socrates.load("reviews.json")?,"revisions")[0],"review") == "retry"
     assert socrates.text(socrates.load(LEDGER)?,"worker_502") == h.head
     assert initial(scan("failed",h.pr,false)?,h)
     let twice = [socrates.q(h.head),socrates.q(h.head)]
@@ -219,6 +246,8 @@ priv fn permissions(h: History) needs { std.sys.Host } fails { socrates.Problem,
     let _ = scan("large",h.pr,true)?
     assert socrates.get(socrates.load(LEDGER)?,"attempted") == "[]"
     assert scan("large",h.pr,true)?.is_empty()
+    let large = socrates.list(socrates.load("reviews.json")?,"revisions")[0].clone()
+    assert socrates.text(large,"review") == "large" && socrates.list(large,"attempts").is_empty()
     let skip = socrates.change(h.pr,"body","\"/socrates skip\"")
     assert socrates.yes(scan("skip",skip,true)?[0],"baseline_only")
     assert scan("skip",skip,true)?.is_empty()
@@ -303,6 +332,7 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     h.result = review(h)?
     socrates.save("result",h.result)?
     std.sys.Stdio.write_out("Publication, attempts and command permissions\n")?
+    dashboard(h)?
     publication(h)?
     attempts(h)?
     permissions(h)?
