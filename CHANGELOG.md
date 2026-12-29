@@ -4,4 +4,5 @@
 
 - Port review processing, GitHub publication and Remuda routing to Blood.
 - Keep existing review markers and on-disk history. Require a consistent OCR preview before running a model.
-- Add a Linux integration suite, measured line coverage, decision records and baseline checks.
+- Run the Linux integration suite, service fixtures and coverage check in Blood.
+- Add decision records and baseline checks.

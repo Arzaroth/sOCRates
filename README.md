@@ -133,7 +133,7 @@ Run `bin/socrates fallback off` to end it earlier. Remuda reads the rules on eve
 
 The runtime is Blood 0.0.25. Build on a Linux x86-64-v3 machine with mise and Clang 16 or newer. The [toolchain pin](.mise.toml) sets the binary target to x86-64 for compatibility with the production host. The App uses OpenSSL for signing and curl for HTTPS.
 
-Install kcov, bubblewrap, Git, OpenSSL, unzip and Python 3 for the repository checks. The integration suite needs unprivileged user namespaces and ptrace for a child process. It runs in a private network namespace with a new test key, simulated endpoints and real local Git repositories.
+Install kcov, bubblewrap, Git, OpenSSL, zip and unzip for the tests. The shared repository checks also require Python 3. The integration suite needs unprivileged user namespaces and ptrace for a child process. It runs in a private network namespace with a new test key, simulated endpoints and real local Git repositories.
 
 ```sh
 mise install
@@ -142,7 +142,7 @@ mise x -- .repo/test
 BASE_REF=origin/main mise run gate
 ```
 
-The check builds `target/socrates`. The test task builds a separate instrumented executable and requires at least 98% line coverage. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
+The check builds `target/socrates`. The test task runs the [Blood unit tests](src/policy_tests.blood), builds a separate application binary with debug symbols and runs the [Blood integration suite](testkit/integration.blood) with [compiled fixtures](testkit/fixture.blood). The suite checks kcov's line counts against a 98% floor for the application. Python remains in the shared repository checks and the [PR evidence adapter](.repo/scenario.py), which also handles pre-Blood comparison bases. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
 
 ## Updating
 
