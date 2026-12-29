@@ -49,12 +49,12 @@ fn filter_findings(home: str, base: str, head: str, files: Vec<str>, comments: V
 fn smoke_repo(home: str) -> str needs { std.sys.Host } fails { Problem } {
     let base = ""
     for op in ["+","-"] {
-        save("${home}/repo/maths.py","def add(a, b):\n    \"\"\"Return the sum.\"\"\"\n    return a ${op} b\n")?
-        let _ = git(home,["add","maths.py"])?
+        save("${home}/repo/maths.blood","namespace maths\nfn add(a: i64, b: i64) -> i64 {\n    a ${op} b\n}\n")?
+        let _ = git(home,["add","maths.blood"])?
         let _ = git(home,["-c","user.name=OCR","-c","user.email=ocr@example.invalid","commit","-qm","test fixture"])?
         if op == "+" { base = git(home,["rev-parse","HEAD"])? }
     }
-    remove("${home}/repo/maths.py")?
+    remove("${home}/repo/maths.blood")?
     obj([kv("base",base),kv("head",git(home,["rev-parse","HEAD"])?)])
 }
 fn fetch(home: str, name: str, base: str, head: str) needs { std.sys.Env, std.sys.Process } fails { Problem } {
@@ -96,7 +96,9 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     if delta { policy.push(" Only new major failures in this follow-up.") }
     let config = load("/run/ocr/config.json")?
     save("${home}/.opencodereview/config.json",config)?
-    let args: Vec<str> = ["review","--from",start.clone(),"--to",head.clone(),"--format","json","--audience","agent","--background",policy]
+    let rule = "${home}/review-rule.json"
+    save(rule,r#"{"rules":[],"include":["**/*.blood"]}"#)?
+    let args: Vec<str> = ["review","--from",start.clone(),"--to",head.clone(),"--rule",rule,"--format","json","--audience","agent","--background",policy]
     let peek = args.clone()
     peek.push("--preview")
     let preview = checked(run_cmd("ocr",peek,120,home))?
