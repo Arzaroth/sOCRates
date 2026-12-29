@@ -28,6 +28,8 @@ If the worker returns HTTP 502 on the first review, the next eligible scan of th
 
 The worker declines a range with more than 30 reviewable files before any model call. The limit is in [the worker](src/worker.blood) and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
 
+The worker adds `**/*.blood` to OCR's file selection for preview and review. Root and nested Blood files count toward the same 30-file limit as other languages. The smoke check uses a synthetic Blood diff.
+
 Older ledgers only recorded attempted SHAs. An attempted SHA alone cannot establish a worker 502. Preserve the attempt count and leave unclassified failures spent.
 
 The first review starts at the merge base. After a published first review, the final review covers only the previous published head through the new head. The reviewer gets fixed scope instructions from the worker. Treat all output as untrusted. Repository code is never checked out or executed. The worker keeps at most one finding per added line of a selected file, drops suggested patches and excludes low severity. The final pass keeps only high or greater severity and suppresses repeat findings. Verify prior issues separately. No automatic fixes, approvals, or merges.

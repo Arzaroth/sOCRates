@@ -8,6 +8,8 @@ The publisher checks the current base, head and eligibility before posting. A ca
 
 The [dashboard](dashboard.md) reads a separate snapshot. Publishing and attempt reservation never depend on dashboard state. Unavailable revisions, skips, empty ranges and independent baseline checks remain separate from model results.
 
+The [worker](../../src/worker.blood) supplies the same [Blood include rule](../decisions/DEC-20261229-103fc1-blood-review.md) to OCR preview and review. It writes the rule outside the Git repository. Blood files count toward the 30-file limit alongside other languages.
+
 ## Sources
 
 [Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../testkit/integration.blood).
