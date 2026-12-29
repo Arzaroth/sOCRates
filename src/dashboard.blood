@@ -1,0 +1,142 @@
+namespace socrates
+
+@derive(std.Json)
+struct Revision {
+    repo: str
+    repoId: str
+    number: u64
+    title: str
+    head: str
+    base: str
+    open: bool = true
+    seen: i64 = 0
+    updated: i64 = 0
+    started: i64 = 0
+    review: str = "waiting"
+    baseline: str = "unknown"
+    attempts: Vec<str> = []
+    published: Vec<str> = []
+    findings: u64 = 0
+    files: u64 = 0
+    error: bool = false
+}
+
+@derive(std.Json)
+struct Board {
+    scan: i64 = 0
+    finished: i64 = 0
+    failed: bool = false
+    unavailable: Vec<str> = []
+    revisions: Vec<Revision> = []
+}
+
+fn wall_seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+fn dashboard() -> Board needs { std.sys.Host } {
+    let path = std.sys.Env.var("DASHBOARD_DIR").unwrap_or("")
+    if path == "" { return Board {} }
+    let prior = load("${path}/reviews.json") ?? ""
+    let board = std.json.decode<Board>(prior) ?? Board {}
+    board.scan = std.sys.Clock.wall().ns / 1000000
+    for r in mut board.revisions {
+        if r.review == "running" { r.review = "interrupted" }
+    }
+    board.unavailable.clear()
+    board
+}
+
+fn snapshot(board: Board) needs { std.sys.Host } {
+    let .Some(path) = std.sys.Env.var("DASHBOARD_DIR") else { return }
+    if path == "" { return }
+    std.sys.Fs.write_atomic("${path}/reviews.json",std.bytes.of_str(std.json.encode(board))) catch {
+        _ => std.sys.Stdio.eprintln("Dashboard snapshot unavailable")
+    }
+}
+
+fn revision(board: Board, p: Pull, item: str) -> Revision {
+    let repoId = std.text.show(number(get(get(item,"base"),"repo"),"id"))
+    let row = Revision { repo: p.repo.clone(),repoId: repoId.clone(),number: p.id,
+        head: p.head.clone(),base: p.base.clone(),title: clean(clip(text(item,"title"),180)).replace("\n"," "),seen: board.scan }
+    for old in board.revisions {
+        if old.repoId == repoId && old.number == p.id && old.head == p.head {
+            row.baseline = old.baseline.clone()
+            row.files = old.files
+            row.started = old.started
+            if old.review == "empty" { row.review = "empty" }
+        }
+    }
+    row
+}
+
+fn remember(mut board: Board, row: Revision) needs { std.sys.Host } {
+    if row.repoId == "0" || board.scan == 0 { return }
+    let next = row.clone()
+    next.updated = wall_seconds()
+    let kept: Vec<Revision> = []
+    for old in board.revisions {
+        if old.repoId == row.repoId && old.number == row.number {
+            if old.head == row.head {
+                if old.review == row.review && old.baseline == row.baseline && old.error == row.error && old.open {
+                    next.updated = old.updated
+                }
+                continue
+            }
+            let archived = old.clone()
+            archived.open = false
+            kept.push(archived)
+        } else { kept.push(old.clone()) }
+    }
+    kept.push(next)
+    board.revisions = kept
+}
+
+fn finish_scan(mut board: Board, failed: bool) needs { std.sys.Host } {
+    let kept: Vec<Revision> = []
+    let archived: u64 = 0
+    for i in 0..board.revisions.len() {
+        let row = board.revisions[board.revisions.len()-1-i].clone()
+        if row.seen != board.scan && !has(board.unavailable,row.repo) { row.open = false }
+        if !row.open {
+            if archived >= 100 { continue }
+            archived += 1
+        }
+        kept.push(row)
+    }
+    board.revisions.clear()
+    for i in 0..kept.len() { board.revisions.push(kept[kept.len()-1-i].clone()) }
+    board.finished = std.sys.Clock.wall().ns / 1000000
+    board.failed = failed
+    snapshot(board)
+}
+
+fn read_turns(mut row: Revision, state: str, pending: str) {
+    row.attempts.clear()
+    row.published.clear()
+    for attempt in attempts(state,pending) {
+        let head = std.json.decode<str>(attempt) ?? ""
+        if sha(head) { row.attempts.push(head.clone()) }
+    }
+    for entry in list(state,"history") {
+        let head = text(entry,"head")
+        if !sha(head) { continue }
+        row.published.push(head.clone())
+        if head == row.head {
+            row.findings = number(entry,"count")
+            if row.review != "empty" { row.review = "published" }
+        }
+    }
+}
+fn observe(mut row: Revision, file: str, draft: bool) needs { std.sys.Fs } {
+    let state = state_file("${file}.history") ?? ""
+    let pending = state_file(file) ?? ""
+    read_turns(mut row,state,pending)
+    if has(row.published,row.head) { return }
+    if text(pending,"head") == row.head && text(pending,"base") == row.base { row.review = "cached" }
+    else if text(state,"worker_502") == row.head { row.review = "retry" }
+    else if text(state,"skipped") == row.head { row.review = "skipped" }
+    else if list(state,"too_large") == [q(row.head),q(row.base)] { row.review = "large" }
+    else if has(row.attempts,row.head) { row.review = "failed" }
+    else if text(state,"baseline_head") == row.head { row.review = "baseline" }
+    else if draft { row.review = "draft" }
+    else { row.review = "waiting" }
+}
