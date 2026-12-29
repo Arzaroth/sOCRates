@@ -144,6 +144,14 @@ BASE_REF=origin/main mise run gate
 
 The check builds `target/socrates`. The test task runs the [Blood unit tests](src/policy_tests.blood), builds a separate application binary with debug symbols and runs the [Blood integration suite](testkit/integration.blood) with [compiled fixtures](testkit/fixture.blood). The suite checks kcov's line counts against a 98% floor for the application. Python remains in the shared repository checks and the [PR evidence adapter](.repo/scenario.py), which also handles pre-Blood comparison bases. Run the gate on committed changes with a fetched target. See the [project brain](brain/BRAIN.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md).
 
+### Dedicated CI runner
+
+The private repository routes tests, comparison and baseline jobs through the Actions variable `PRIVATE_RUNNER` set to `["self-hosted","isolated-build"]`. The host starts a fresh Ubuntu 24.04 VM for each job with a repository-scoped just-in-time registration. The VM has four CPUs, 8 GiB of RAM and a disposable disk. It has no host mounts, Docker socket, publisher socket or App key. The guest uses Docker Compose only to validate configuration.
+
+The runner image supplies the test dependencies above, GNU time, build tools and the Compose plugin. Build kcov 43 from the verified source used by the [test workflow](.github/workflows/test.yml). The shared workflows install their tools with mise. Keep the host awake while jobs are queued. Check `systemctl --user status isolated-build.service` on the CI host and the runner list in repository settings if jobs stop starting.
+
+Keep fork workflows off. Before changing visibility, move production dispatch out of this repository, detach both runner types and delete `PRIVATE_RUNNER`. Removing the variable restores hosted CI. A workflow condition alone cannot prevent a proposed workflow edit from targeting a registered runner.
+
 ## Updating
 
 A push updates workflows only. For an authorized cutover, wait for the private runner to be idle and the current scan to finish. Stop the publisher first. Back up the existing deployment and state with owner-only permissions. Preserve the runner volume, App key, Remuda configuration, `bin/ocr` and all of `state/.ocr-pending`. Never run two publishers against the same state.
