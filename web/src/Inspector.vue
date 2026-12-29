@@ -5,7 +5,7 @@ import { key, mergeval, reviewLabel, trail, type Revision } from './reviews'
 
 const props = defineProps<{ row: Revision, origin: string | null }>()
 const heads = computed(() => trail(props.row))
-const repo = computed(() => 'https://github.com/example-owner/' + props.row.repo)
+const repo = computed(() => 'https://github.com/' + props.row.owner + '/' + props.row.repo)
 const counterpart = computed(() => mergeval(props.origin, props.row))
 const link = (head: string) => '/reviews/' + key({...props.row, head})
 const point = (i: number) => 180 + (i - (heads.value.length - 1) / 2) * (heads.value.length === 2 ? 200 : 120)

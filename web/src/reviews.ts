@@ -5,6 +5,7 @@ export const labels = {
 }
 
 export interface Revision {
+  owner: string
   repo: string
   repoId: string
   number: number
@@ -36,7 +37,8 @@ const count = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(s => typeof s === 'string')
 
 function validRow(r: Revision) {
-  return r && typeof r.repoId === 'string' && /^[1-9]\d*$/.test(r.repoId)
+  return r && typeof r.owner === 'string' && /^[a-zA-Z0-9-]+$/.test(r.owner)
+    && typeof r.repoId === 'string' && /^[1-9]\d*$/.test(r.repoId)
     && typeof r.repo === 'string' && /^[\w.-]+$/.test(r.repo) && r.repo !== '..' && r.repo !== '.'
     && typeof r.title === 'string' && sha(r.head) && sha(r.base)
     && typeof r.open === 'boolean' && typeof r.error === 'boolean'

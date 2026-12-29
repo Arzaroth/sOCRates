@@ -8,7 +8,7 @@
 
 **When** 2026-12-29
 
-**What** Serve a read-only Vue 3 dashboard with TypeScript, Vite, pnpm and CSS. Project selected fields to atomic JSON snapshots from Blood. Use a separate Caddy container and independent origins.
+**What** Serve a read-only Vue 3 dashboard with TypeScript, Vite, pnpm and CSS. Project selected fields to atomic JSON snapshots from Blood. Build GitHub links from the owner recorded by the publisher. Use a separate Caddy container and independent origins.
 
 **Why** The maintainer needs review coverage across repositories while the GitHub App key and private ledger stay isolated.
 

@@ -2,6 +2,7 @@ namespace socrates
 
 @derive(std.Json)
 struct Revision {
+    owner: str = ""
     repo: str
     repoId: str
     number: u64
@@ -39,6 +40,7 @@ fn dashboard() -> Board needs { std.sys.Host } {
     let board = std.json.decode<Board>(prior) ?? Board {}
     board.scan = std.sys.Clock.wall().ns / 1000000
     for r in mut board.revisions {
+        if r.owner == "" { r.owner = owner() }
         if r.review == "running" { r.review = "interrupted" }
     }
     board.unavailable.clear()
@@ -53,9 +55,9 @@ fn snapshot(board: Board) needs { std.sys.Host } {
     }
 }
 
-fn revision(board: Board, p: Pull, item: str) -> Revision {
+fn revision(board: Board, p: Pull, item: str) -> Revision needs { std.sys.Env } {
     let repoId = std.text.show(number(get(get(item,"base"),"repo"),"id"))
-    let row = Revision { repo: p.repo.clone(),repoId: repoId.clone(),number: p.id,
+    let row = Revision { owner: owner(),repo: p.repo.clone(),repoId: repoId.clone(),number: p.id,
         head: p.head.clone(),base: p.base.clone(),title: clean(clip(text(item,"title"),180)).replace("\n"," "),seen: board.scan }
     for old in board.revisions {
         if old.repoId == repoId && old.number == p.id && old.head == p.head {

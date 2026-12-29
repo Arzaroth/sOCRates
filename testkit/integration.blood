@@ -174,7 +174,7 @@ priv fn dashboard(h: History) needs { std.sys.Host } fails { socrates.Problem, s
     let first = std.json.decode<socrates.Board>(raw) catch { _ => fail socrates.problem("dashboard") }
     assert first.revisions.len() == 1 && first.finished >= first.scan
     let row = first.revisions[0].clone()
-    assert row.head == h.head && row.repoId == "90001" && row.number == 7
+    assert row.owner == "example-owner" && row.head == h.head && row.repoId == "90001" && row.number == 7
     assert row.review == "published" && row.published == [h.head.clone()] && row.findings == 1
     assert row.attempts == [h.head.clone()] && row.baseline == "changed"
     let next = pr.replace(h.head,h.middle)
