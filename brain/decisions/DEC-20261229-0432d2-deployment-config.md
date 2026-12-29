@@ -12,7 +12,7 @@
 
 **Why** Changing deployments should require neither rebuilding the executable nor committing private settings. A public workflow must never have access to the publisher.
 
-**Where** `deployment.env.example`, `compose.yaml`, `src/config.blood`, `src/main.blood`, `src/github.blood`, `src/controller.blood`, `src/policy.blood`, `src/publish.blood`, `src/comparison.blood`, `src/worker.blood`, `src/routing.blood`, `tests/run`, `deploy/dispatch.yml`, `systemd/ocr-fallback-off@.timer`, `AGENTS.md`, `brain/impact.json`
+**Where** `deployment.env.example`, `compose.yaml`, `src/config.blood`, `src/main.blood`, `src/github.blood`, `src/controller.blood`, `src/policy.blood`, `src/publish.blood`, `src/comparison.blood`, `src/worker.blood`, `src/routing.blood`, `tests/run`, `deploy/dispatch.yml`, `.github/workflows/*.yml`, `systemd/ocr-fallback-off@.timer`, `AGENTS.md`, `brain/impact.json`
 
 **Tests** `src/policy_tests.blood` rejects unsafe path components and missing identities. `testkit/integration.blood` checks startup, account routing and commands with synthetic settings. `testkit/fixture.blood` checks token scope and installation selection.
 
