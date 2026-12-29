@@ -176,7 +176,14 @@ pub fn main() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, soc
     let scenario = std.sys.Fs.read_text("/work/case")?
     match parts[parts.len()-1] {
         "git" => local_git(args)?,
-        "ocr" => std.sys.Stdio.write_out(ocr(args,scenario))?,
+        "ocr" => {
+            let rule = std.sys.Fs.read_text(option(args,"--rule"))?
+            assert socrates.get(rule,"include") == r#"["**/*.blood"]"#
+            let output = ocr(args,scenario)
+            if scenario == "smoke" {
+                std.sys.Stdio.write_out(output.replace("maths.py","maths.blood").replace("return a - b","a - b"))?
+            } else { std.sys.Stdio.write_out(output)? }
+        },
         "curl" => std.sys.Stdio.write_out(curl(args,scenario)?)?,
         _ => fail socrates.problem("unexpected fixture"),
     }
