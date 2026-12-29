@@ -344,6 +344,13 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     }
     let h = repository()?
     h.result = review(h)?
+    let approved = socrates.repository_pins("demo",["demo"],"demo=grouped")?
+    socrates.save("result",socrates.change(h.result,"baseline",approved))?
+    assert initial(scan("normal",h.pr,true)?,h)
+    let board = socrates.load("reviews.json")?
+    assert socrates.text(socrates.list(board,"revisions")[0],"baseline") == "match"
+    reset("")?
+    socrates.remove("reviews.json")?
     socrates.save("result",h.result)?
     std.sys.Stdio.write_out("Publication, attempts and command permissions\n")?
     dashboard(h)?
