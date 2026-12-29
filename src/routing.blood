@@ -16,10 +16,12 @@ fn exclusive(folder: str, name: str, value: str) needs { std.sys.Host } fails { 
     let _ = exec("ln",["-T","${tmp}/value","${folder}/${name}"])?
 }
 fn configure(home: str, store: str, expected: str) needs { std.sys.Host } fails { Problem } {
-    let meta = std.sys.Fs.exists("${store}/codex/primary.meta.json") catch { _ => fail problem("metadata") }
-    let id = if meta { identity(home,store,"codex/primary")? } else { expected.clone() }
+    let login = "codex/${checked_setting("CODEX_LOGIN")?}"
+    let model = checked_setting("CODEX_MODEL")?
+    let meta = std.sys.Fs.exists("${store}/${login}.meta.json") catch { _ => fail problem("metadata") }
+    let id = if meta { identity(home,store,login)? } else { expected.clone() }
     if id.len() != 64 || !sha(clip(id,40)) || !sha(id[24..]) || (expected != "" && expected != id) { fail problem("Unexpected account") }
-    let rules = "{\"groups\":[{\"name\":\"ci\",\"accounts\":[\"codex/${id}\"]}],\"policies\":[{\"name\":\"ocr\",\"accounts\":[],\"groups\":[\"ci\"],\"useAuto\":false,\"requireQuota\":false}],\"projects\":[],\"aliases\":[{\"name\":\"ocr\",\"policy\":\"ocr\",\"models\":[\"codex/example-primary\"]}],\"unmatched\":\"deny\"}"
+    let rules = "{\"groups\":[{\"name\":\"ci\",\"accounts\":[\"codex/${id}\"]}],\"policies\":[{\"name\":\"ocr\",\"accounts\":[],\"groups\":[\"ci\"],\"useAuto\":false,\"requireQuota\":false}],\"projects\":[],\"aliases\":[{\"name\":\"ocr\",\"policy\":\"ocr\",\"models\":[\"codex/${model}\"]}],\"unmatched\":\"deny\"}"
     let random = exec("openssl",["rand","-base64","32"])?.trim().replace("+","-").replace("/","_").replace("=","")
     let key = "rmd-scoped-${random}"
     let uuid = load("/proc/sys/kernel/random/uuid")?.trim()
@@ -69,8 +71,8 @@ fn fallback(home: str, store: str, enabled: bool) needs { std.sys.Host } fails {
     let doc = state_file(path)?
     let before = compact(get(doc,"routing"))
     if text(doc,"version") != checksum(home,before)? { fail problem("Routing checksum mismatch") }
-    let login = if enabled { "claude/${identity(home,store,"claude/secondary")?}" } else { "" }
-    let model = if enabled { "claude/example-secondary" } else { "" }
+    let login = if enabled { "claude/${identity(home,store,"claude/${checked_setting("CLAUDE_LOGIN")?}")?}" } else { "" }
+    let model = if enabled { "claude/${checked_setting("CLAUDE_MODEL")?}" } else { "" }
     let groups = routed(before,"groups","ci","accounts",login)?
     let after = routed(groups,"aliases","ocr","models",model)?
     if after != before { save(path,change(change(doc,"routing",after),"version",q(checksum(home,after)?)))? }

@@ -1,26 +1,27 @@
 namespace socrates
 
-fn repos() -> Vec<str> { ["example-service", "example-library", "example-tests", "demo", "example-core", "example-cli", "sample"] }
-fn bot(user: str) -> bool { number(user,"id") == 10003 }
-fn publisher(user: str) -> bool { bot(user) || text(user,"login") == "example-owner" }
-fn command(line: str, action: str) -> bool {
-    for name in ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"] {
+fn bot(user: str, id: u64) -> bool { id != 0 && number(user,"id") == id }
+fn publisher(user: str, login: str, id: u64) -> bool {
+    bot(user,id) || (!login.is_empty() && text(user,"login") == login)
+}
+fn command(line: str, action: str, names: Vec<str>) -> bool {
+    for name in names {
         if line == "${name} ${action}" { return true }
     }
     false
 }
-fn approved_login(comment: str, head: str) -> str {
+fn approved_login(comment: str, head: str, names: Vec<str>) -> str {
     let user = text(get(comment,"user"),"login")
-    if !command(text(comment,"body").trim(),"review ${head}") { return "" }
+    if !command(text(comment,"body").trim(),"review ${head}",names) { return "" }
     for i in 0..user.len() {
         let c = user.byte(i)
         if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return "" }
     }
     user
 }
-fn skipped(pr: str) -> bool {
+fn skipped(pr: str, names: Vec<str>) -> bool {
     for line in text(pr,"body").lines() {
-        if !line.starts_with(" ") && !line.starts_with("\t") && command(line.trim(),"skip") { return true }
+        if !line.starts_with(" ") && !line.starts_with("\t") && command(line.trim(),"skip",names) { return true }
     }
     false
 }

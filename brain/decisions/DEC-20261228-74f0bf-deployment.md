@@ -12,11 +12,11 @@
 
 **Why** The worker reads untrusted data. Separating credentials and network access limits the impact of a failed review.
 
-**Where** `compose.yaml`, `Dockerfile`, `.dockerignore`, `deploy/service`, `systemd/*`, `.github/workflows/ocr.yml`, `.github/actionlint.yaml`, `src/routing.blood`, `src/io.blood`
+**Where** `compose.yaml`, `Dockerfile`, `.dockerignore`, `deploy/service`, `systemd/*`, `src/routing.blood`, `src/io.blood`
 
 **Tests** `testkit/integration.blood` exercises synthetic repositories, signature generation, stale metadata and reversible fallback. `tests/run` denies external networking.
 
-**Evidence** The private runner and proxy predate the rewrite. The new launcher uses socat with the same socket paths.
+**Evidence** The dispatch template targets a separate private repository. The new launcher uses socat with the same socket paths.
 
 **Revisit** Revalidate the deployment on any host or runner image change.
 

@@ -1,6 +1,6 @@
 # Review lifecycle
 
-The publisher accepts trusted human authors or an exact-head maintainer command. It ignores draft PRs unless an authorized command names that head. A skip line leaves the independent baseline active. An approved command takes precedence over a skip.
+The [configured owner and repositories](../../src/config.blood) bound Git fetches, token grants, publication and artifact provenance. The publisher accepts trusted human authors or an exact-head maintainer command. It ignores draft PRs unless an authorized command names that head. A skip line leaves the independent baseline active. An approved command takes precedence over a skip.
 
 A PR gets at most two model attempts. A worker 502 on the first attempt can use the second attempt on that same head. A published initial review permits one stricter delta on a linear descendant. A range that crosses a merge or a rebase gets Git evidence only. A preview over 30 files restores the reservation. Old histories, missing history with a public marker, unpublished results and skipped heads each have their own recovery path.
 

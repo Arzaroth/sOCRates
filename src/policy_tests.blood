@@ -25,18 +25,19 @@ test "attempt ledger and delta" {
     assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,b,false) == Plan.Initial
 }
 test "only standalone commands and eligible humans" {
-    for name in ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"] {
-        assert skipped(obj([kv("body","line\n${name} skip  ")]))
-        assert !skipped(obj([kv("body","    ${name} skip")]))
+    let names: Vec<str> = ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"]
+    for name in names {
+        assert skipped(obj([kv("body","line\n${name} skip  ")]),names)
+        assert !skipped(obj([kv("body","    ${name} skip")]),names)
         let comment = obj([kv("body","${name} review abc"),pair("user",obj([kv("login","a-b")]))])
-        assert approved_login(comment,"abc") == "a-b"
-        assert approved_login(comment,"123") == ""
-        assert approved_login(comment.replace("a-b","a/b"),"abc") == ""
+        assert approved_login(comment,"abc",names) == "a-b"
+        assert approved_login(comment,"123",names) == ""
+        assert approved_login(comment.replace("a-b","a/b"),"abc",names) == ""
     }
     assert !automatic("{}")
-    assert !publisher("{\"login\":\"example-reviewer[bot]\"}")
-    assert publisher("{\"id\":10003}")
-    assert publisher("{\"login\":\"example-owner\"}")
+    assert !publisher("{\"login\":\"example-reviewer[bot]\"}","example-owner",10003)
+    assert publisher("{\"id\":10003}","example-owner",10003)
+    assert publisher("{\"login\":\"example-owner\"}","example-owner",10003)
 }
 test "added lines and scope" {
     let diff = "@@ -1,2 +2,2 @@\n ctx\n-old\n+new\n@@ -5 +6 @@\n+more\n@@ -9 +11,0 @@\n-delete"
@@ -61,4 +62,14 @@ test "reject incomplete runs and sanitize untrusted prose" {
     assert clean("ok rmd-scoped-0123456789abcdefghijk.") == "ok [redacted]."
     assert html("<script>") == "&lt;script&gt;"
     assert !block("@owner").contains("@")
+}
+
+test "configuration cannot broaden trust or escape a directory" {
+    for name in ["","..",".","a/b","x y","a?b","x#frag","%2f","demo,other","a\nb"] {
+        assert !component(name)
+    }
+    assert component("a-b.c_9")
+    assert !publisher("{}","",0)
+    assert !publisher("{\"login\":\"someone\"}","other",10003)
+    assert !skipped("{\"body\":\"@unconfigured skip\"}",["/socrates"])
 }

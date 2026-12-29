@@ -57,9 +57,9 @@ fn smoke_repo(home: str) -> str needs { std.sys.Host } fails { Problem } {
     remove("${home}/repo/maths.py")?
     obj([kv("base",base),kv("head",git(home,["rev-parse","HEAD"])?)])
 }
-fn fetch(home: str, name: str, base: str, head: str) needs { std.sys.Process } fails { Problem } {
+fn fetch(home: str, name: str, base: str, head: str) needs { std.sys.Env, std.sys.Process } fails { Problem } {
     if !has(repos(),name) || !sha(base) || !sha(head) { fail problem("input") }
-    let url = "https://github.com/example-owner/${name}.git"
+    let url = "https://github.com/${owner()}/${name}.git"
     let _ = git(home,["fetch","--no-tags","--no-recurse-submodules","--filter=blob:none",url.clone(),base.clone(),head.clone()])?
     let _ = git(home,["remote","add","origin",url.clone()])?
     let _ = git(home,["config","remote.origin.promisor","true"])?
