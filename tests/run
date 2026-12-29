@@ -17,5 +17,5 @@ bwrap --unshare-net --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
     --ro-bind "$work/config" /run/ocr/config.json --ro-bind "$1" /socrates \
     --ro-bind "$(command -v kcov)" /coverage --ro-bind "$PWD/src" "$PWD/src" \
     --bind "$work" /work --ro-bind "$3" /integration --chdir /work \
-    --clearenv --setenv HOME /work --setenv PATH /usr/local/bin:/usr/bin:/bin \
+    --clearenv --setenv HOME /work --setenv DASHBOARD_DIR /work --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --setenv LANG C.UTF-8 /integration

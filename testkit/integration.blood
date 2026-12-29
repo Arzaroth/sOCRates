@@ -56,7 +56,7 @@ priv fn repository() -> History needs { std.sys.Host } fails { socrates.Problem,
         r#""state":"open""#, r#""number":7"#, r#""author_association":"OWNER""#,
         r#""user":{"type":"User","login":"example-owner"}"#,
         "\"head\":{\"sha\":\"${head}\",\"repo\":{\"full_name\":\"example-owner/demo\"}}",
-        "\"base\":{\"sha\":\"${base}\"}",
+        "\"base\":{\"sha\":\"${base}\",\"repo\":{\"id\":90001}}",
     ])
     socrates.save("pr",pr)?
     let request = "{\"repo\":\"demo\",\"head\":\"${head}\",\"base\":\"${base}\"}"
