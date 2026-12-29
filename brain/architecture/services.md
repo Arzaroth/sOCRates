@@ -12,7 +12,7 @@ The [PR workflow](../../.github/workflows/evidence.yml) runs the [Blood test act
 
 [Deployment settings](../../deployment.env.example) supply the repository scope to both processes. Only the publisher receives the installation identity. The host resolves provider account names locally. The public repository uses hosted CI. An operator may run the [manual workflow](../../deploy/dispatch.yml) in a separate private control repository.
 
-The [hosted test job](../../.github/workflows/test.yml) probes Bubblewrap as the runner user. If Ubuntu restricts user namespaces and the probe fails, the job grants namespace creation to `/usr/bin/bwrap` through an AppArmor profile on the disposable runner. The probe must then pass. The tests still use a separate network namespace and run as the runner user.
+The [shared test action](../../.github/actions/pr-test/action.yml) probes Bubblewrap as the runner user. If Ubuntu restricts user namespaces and the probe fails, the job grants namespace creation to `/usr/bin/bwrap` through an AppArmor profile on the disposable runner. The probe must then pass. The tests still use a separate network namespace and run as the runner user.
 
 ## Sources
 

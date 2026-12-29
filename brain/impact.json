@@ -1,6 +1,5 @@
 {
   "brain/architecture/services.md": [
-    ".github/workflows/test.yml",
     "Dockerfile",
     "compose.yaml",
     "deploy/*",

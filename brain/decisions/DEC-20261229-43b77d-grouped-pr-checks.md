@@ -16,6 +16,6 @@
 
 **Tests** Check the manifest with `.repo/stack.py`, lint the workflows and verify all three jobs share a run ID on the PR.
 
-**Evidence** The three checks on 8c52e40 had different run IDs. Only the comparison workflow used to run when a draft became ready. Running all jobs again keeps their results meaningful for that event.
+**Evidence** With separate workflows, the three checks had different run IDs. Only the comparison workflow used to run when a draft became ready. Running all jobs again keeps their results meaningful for that event.
 
 **Revisit** If a check needs its own notification or cancellation policy, restore the split layout and the PR trigger on the Blood workflow together.
