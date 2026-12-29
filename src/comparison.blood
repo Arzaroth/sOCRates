@@ -62,8 +62,8 @@ fn comparison_page(p: Pull, doc: str, run_id: u64) -> str fails { Problem } {
     out.push("</body></html>")
     out
 }
-fn trusted(p: Pull, item: str) -> bool {
-    current(p,item) && automatic(change(item,"draft","false")) && text(get(get(item,"head"),"repo"),"full_name") == "example-owner/${p.repo}"
+fn trusted(p: Pull, item: str) -> bool needs { std.sys.Env } {
+    current(p,item) && automatic(change(item,"draft","false")) && text(get(get(item,"head"),"repo"),"full_name") == "${owner()}/${p.repo}"
 }
 fn compare(home: str, directory: str, p: Pull, item: str) needs { std.sys.Host } fails { Problem } {
     if !trusted(p,item) { return }
@@ -75,7 +75,7 @@ fn compare(home: str, directory: str, p: Pull, item: str) needs { std.sys.Host }
         if text(entry,"name") != name || yes(entry,"expired") || number(entry,"size_in_bytes") > 850000 { continue }
         let id = number(get(entry,"workflow_run"),"id")
         let record = read_api(home,"${p.root}/actions/runs/${id}")?
-        if text(record,"event") != "pull_request" || text(record,"path") != ".github/workflows/evidence.yml" || text(record,"conclusion") != "success" || text(record,"head_sha") != p.head || text(get(record,"head_repository"),"full_name") != "example-owner/${p.repo}" { continue }
+        if text(record,"event") != "pull_request" || text(record,"path") != ".github/workflows/evidence.yml" || text(record,"conclusion") != "success" || text(record,"head_sha") != p.head || text(get(record,"head_repository"),"full_name") != "${owner()}/${p.repo}" { continue }
         let report = comparison_page(p,download(home,p,entry)?,id)?
         if !trusted(p,read_api(home,p.path)?) { return }
         let data = obj([kv("body",report),kv("type","embedded_html"),kv("commit_oid",p.head)])

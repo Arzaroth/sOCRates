@@ -1,6 +1,6 @@
 # Processes and trust boundaries
 
-The private runner requests scans over a Unix socket. The publisher runs immediately on startup, sleeps 60 seconds between scheduled scans and takes the same file lock for manual scans. Only the publisher can read the App key. It uses OpenSSL to sign the JWT and curl to call GitHub. Authentication headers and request bodies live in a private temporary directory. Installation tokens expire from the local cache after 50 minutes.
+The optional private runner requests scans over a Unix socket. The publisher runs immediately on startup, sleeps 60 seconds between scheduled scans and takes the same file lock for manual scans. Only the publisher can read the App key. It uses OpenSSL to sign the JWT and curl to call GitHub. Authentication headers and request bodies live in a private temporary directory. Installation tokens expire from the local cache after 50 minutes.
 
 The worker accepts a bounded POST over the control network. Each request gets an empty repository and a new home on tmpfs. The worker fetches Git objects over HTTPS, selects a safe range, then asks OCR to preview the scope. It runs no PR code. A loopback proxy forwards the OCR alias to Remuda. Compare both deployed binaries with the reviewed build before switching traffic.
 
@@ -9,6 +9,8 @@ Host commands create a scoped project configuration or change the fallback under
 The [integration driver](../../testkit/integration.blood) launches the compiled service under kcov. Bubblewrap mounts one [Blood fixture executable](../../testkit/fixture.blood) at the Git, OCR and curl paths. The Git fixture redirects fetches to a local repository. The other fixtures serve deterministic responses without reaching providers.
 
 The [PR workflow](../../.github/workflows/evidence.yml) runs the [Blood test action](../../.github/actions/pr-test/action.yml), baseline checks and comparison as independent jobs. They share cancellation and one Actions result. The disposable CI runner has no access to the production dispatch socket. The [push workflow](../../.github/workflows/test.yml) reuses the test action. The [audit workflow](../../.github/workflows/baseline.yml) handles scheduled and manual runs.
+
+[Deployment settings](../../deployment.env.example) supply the repository scope to both processes. Only the publisher receives the installation identity. The host resolves provider account names locally. The public repository uses hosted CI. An operator may run the [manual workflow](../../deploy/dispatch.yml) in a separate private control repository.
 
 ## Sources
 

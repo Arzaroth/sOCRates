@@ -2,9 +2,9 @@
 
 # sOCRates
 
-sOCRates is a private GitHub App that reviews pull requests with Open Code Review (OCR) and compares Git revisions. The owl reports findings and leaves merge decisions to maintainers.
+sOCRates is a GitHub App that reviews pull requests with Open Code Review (OCR) and compares Git revisions. The owl reports findings and leaves merge decisions to maintainers.
 
-The isolated publisher on the deployment host starts a scan immediately and waits 60 seconds between scans. The private Actions runner can request an extra scan through a local Unix socket. Scans are serialized, so long reviews can delay the next scan. No public webhook or GitHub cron is required. Each scan reads the open PRs, excluding drafts from automatic model review, for the configured repositories in [the policy](src/policy.blood). A PR that closes before a scan is skipped. Rapid pushes can collapse into a single review of the newest head.
+The publisher scans open pull requests every 60 seconds, starting at launch. It serializes scans and reads the repositories named in the [deployment configuration](#deployment-configuration). Drafts require an exact-head request. The worker reads public Git objects without checking out or running the proposed code.
 
 Owners, members and collaborators are eligible automatically. For everyone else, including bots, post a standalone PR comment as the owner or a maintainer with write access.
 
@@ -18,7 +18,7 @@ Put this on its own line in the PR description to skip the model review. It cost
 /socrates skip
 ```
 
-The [sOCRates Review GitHub App](https://github.com/apps/example-reviewer) publishes as `example-reviewer[bot]`. Both commands also accept `@example-reviewer` or the previous `@example-legacy` in place of `/socrates`. Prefer the slash form to avoid notifying unrelated accounts.
+The publisher recognizes the bot by its configured numeric user ID. Commands also accept `@socrates`, `@sOCRates` and the optional handles in `SOCRATES_MENTIONS`. Prefer the slash form to avoid sending notifications.
 
 The publisher still runs the Git-only baseline check and sets `OCR / review` to `success` with "Skipped by the PR description". That is not a review result. Remove the line to make the current head eligible again. A review that already ran is still published. A review command for the exact head takes priority over a skip. Quoted, indented or inline text does not count.
 
@@ -87,47 +87,37 @@ Compare the pins with `git ls-tree HEAD -- <paths>` on every target branch.
 Deploy the independently reviewed pins before publishing those branches.
 Never derive the approved values from a pull request being checked.
 
-## Boundaries
+## Deployment configuration
 
-Keep deployment workflows and runners in a separate private repository.
+Copy [deployment.env.example](deployment.env.example) to a private file outside the checkout. All example values are synthetic. Replace them before use and restrict permissions to the service account. Keep the GitHub App signing key in the ignored `publisher/app.pem` file with mode 0600. The environment file contains no signing key or provider credentials.
 
-Only the publisher mounts `publisher/app.pem` (0600). The configured review App signs short-lived JWTs and obtains installation tokens restricted to the enrolled repositories, Actions read, pull requests write and statuses write. There is no personal-token fallback. A 2026-12-18 maintainer request separated bot activity from the owner's history. The controller recognizes older owner reports to avoid duplicate reviews. It identifies bot-owned comments by the permanent numeric bot user ID, even across app renames. Rotate the key in GitHub App settings, replace it privately, recreate the publisher and verify the installation inventory before deleting the old key.
+| Settings | Use |
+| --- | --- |
+| `SOCRATES_OWNER`, `SOCRATES_REPOSITORIES` | Owner login and comma-separated repository names without spaces. Install the App on each selected repository. Use a separate state directory per owner. |
+| `SOCRATES_APP_ID`, `SOCRATES_INSTALLATION_ID`, `SOCRATES_BOT_ID` | Positive numeric IDs for the App, its installation and its bot user. |
+| `SOCRATES_MENTIONS` | Optional comma-separated command handles without the @ prefix. |
+| `SOCRATES_CODEX_LOGIN`, `SOCRATES_CODEX_MODEL` | Primary Remuda profile name and model ID without a provider prefix. |
+| `SOCRATES_CLAUDE_LOGIN`, `SOCRATES_CLAUDE_MODEL` | Profile name and model ID for the optional fallback, without a provider prefix. |
 
-The controller sends only the repo and commit IDs to the worker. The worker fetches public Git objects into disposable memory-backed storage and leaves the working tree empty. It never installs dependencies, runs project tests or loads PR workflows. The worker has no GitHub credentials. No container mounts the Docker socket. No container ports are published.
-
-The worker uses a private socket to reach the host's loopback Remuda listener. Its key permits only the `ocr` alias, bound to the configured provider profile and model. Claude is a separate CLI login, used for reviews only while the temporary fallback below is on. The host TokenGauge daemon reads Remuda's request log from the default store and synchronizes usage with the fleet.
+Only the publisher reads the App key and requests short-lived installation tokens. Grant Actions read, pull requests write and statuses write. The worker receives only the owner and repository list from Compose. It has a separate scoped key for the local Remuda proxy. Keep its configuration and socket under the ignored `private/` directory. No container mounts the host Docker socket.
 
 ## Operations
 
-Keep the deployment directory and Compose project name stable so the service reuses its registration, sockets and review history. The `OCR / review` and `OCR / baseline` status contexts, artifact names and comment markers remain stable for downstream consumers.
+Export the settings in the service environment for host commands. For Compose, pass the private file with `docker compose --env-file "$SOCRATES_ENV_FILE"`. Set `SOCRATES_ENV_FILE` to its absolute path. Validate the rendered configuration with `config --quiet` to avoid printing deployment values. Sign in to the configured provider profiles and run `bin/socrates configure` once to initialize scoped routing. It refuses to overwrite an existing setup.
 
-Run the following on the host as the service user.
-
-```sh
-cd ~/ocr-runner
-docker compose ps
-docker compose logs --tail 20 publisher worker
-systemctl --user is-active tokengauge.service remuda-serve.service remuda-refresh.timer ocr-proxy.socket
-remuda doctor
-tokengauge --sync-status
-```
-
-Use the **sOCRates** workflow's **Run workflow** button. Leave smoke unchecked for a normal scan. Checking it reviews a deliberately broken addition function through the paid route and posts nothing. Check the Actions summary and verify that proxy usage increased once in the fleet.
-
-Use a host with compatible binaries and persistent user services.
+The publisher and worker run without a GitHub Actions runner. For optional manual dispatch, install the [workflow template](deploy/dispatch.yml) in a separate private control repository, set its `DISPATCH_RUNNER` variable to a dedicated runner label and enable the Compose `dispatch` profile. Keep the runner registration, volume and socket private. Never register a deployment runner on the public source repository.
 
 ## Temporary Claude fallback
 
-Remuda skips the Codex account while its usage window is exhausted. With no other target it refuses the review, and the notice reads `The model backend did not respond`. `bin/socrates fallback on` adds the secondary Claude login and `claude/example-secondary` as the second target. Codex stays first. Choose a local deadline before enabling the fallback.
-
-`ocr-fallback-off.timer` runs `bin/socrates fallback off` on 2030-01-01 at 00:00 UTC, or at the next start if the host was down. It retries every minute until it succeeds. Enable the timer before turning the fallback on:
+Install the [timer template](systemd/ocr-fallback-off@.timer) and its [service](systemd/ocr-fallback-off.service) in the service user's unit directory. Set `FALLBACK_DEADLINE` to a future systemd calendar timestamp including the time zone. Enable the timer before enabling fallback.
 
 ```sh
-systemctl --user enable --now ocr-fallback-off.timer
-~/ocr-runner/bin/socrates fallback on
+timer=$(systemd-escape --template=ocr-fallback-off@.timer "$FALLBACK_DEADLINE")
+systemctl --user enable --now "$timer"
+bin/socrates fallback on
 ```
 
-Run `bin/socrates fallback off` to end it earlier. Remuda reads the rules on every request, so neither command needs a restart. `bin/socrates configure` never enables the fallback.
+The primary model stays first. Use `bin/socrates fallback off` to end fallback early. The timer also handles a missed deadline when the host resumes.
 
 ## Building and testing
 
@@ -150,25 +140,13 @@ One [PR checks run](.github/workflows/evidence.yml) starts independent `test`, `
 
 The baseline manifest remembers `--group-pr-checks`. Use a version of new-repo that supports this option when syncing.
 
-### Dedicated CI runner
+### Continuous integration
 
-The private repository routes tests, comparison and baseline jobs through the Actions variable `PRIVATE_RUNNER` set to `["self-hosted","isolated-build"]`. The host starts a fresh Ubuntu 24.04 VM for each job with a repository-scoped just-in-time registration. The VM has four CPUs, 8 GiB of RAM and a disposable disk. It has no host mounts, Docker socket, publisher socket or App key. The guest uses Docker Compose only to validate configuration.
-
-The runner image supplies the test dependencies above, GNU time, build tools and the Compose plugin. Build kcov 43 from the verified source used by the [test workflow](.github/workflows/test.yml). The shared workflows install their tools with mise. Keep the host awake while jobs are queued. Check `systemctl --user status isolated-build.service` on the CI host and the runner list in repository settings if jobs stop starting.
-
-Keep fork workflows off. Before changing visibility, move production dispatch out of this repository, detach both runner types and delete `PRIVATE_RUNNER`. Removing the variable restores hosted CI. A workflow condition alone cannot prevent a proposed workflow edit from targeting a registered runner.
+Public changes run on GitHub-hosted runners. Keep the repository's `PRIVATE_RUNNER` variable unset. Private installations may configure that variable with a JSON array of labels for isolated single-job runners. Never use a production dispatch runner for CI.
 
 ## Updating
 
-A push updates workflows only. For an authorized cutover, wait for the private runner to be idle and the current scan to finish. Stop the publisher first. Back up the existing deployment and state with owner-only permissions. Preserve the runner volume, App key, Remuda configuration, `bin/ocr` and all of `state/.ocr-pending`. Never run two publishers against the same state.
-
-Install the verified binary at `~/ocr-runner/bin/socrates`, plus `deploy/service`, `compose.yaml`, `Dockerfile` and `.dockerignore` under the same project root. Keep executables readable by both container users, the host root, state and publisher directories at 0700, the App key at 0600 and the dispatch directory at 0711. Install changed user units from `systemd/` into `~/.config/systemd/user/` and reload the user manager.
-
-Run `docker compose up -d --build --force-recreate` and verify the first scan, runner registration and a manual dispatch. The workflow requires the new binary and launcher. For rollback, stop the publisher, restore the previous service files and workflow, and restart against the latest ledger. Restoring an older ledger can spend an attempt twice.
-
-Keep registration and credentials on the deployment host.
-
-To pause scans, stop the publisher container. Disabling the Actions workflow only disables manual dispatch. To stop access to the model immediately, stop the worker and revoke its scoped key in Remuda.
+A source change does not deploy the service. Back up the current state and deployment configuration, stop the publisher when idle and install the verified binary at `bin/socrates` with the matching Compose file and launcher. Preserve the App key, routing credentials and latest review history. Validate the environment, start the services and verify the first scan. For rollback, restore the previous binaries and deployment files against the latest ledger. Running two publishers or restoring an older ledger can spend review attempts twice.
 
 ## Comparison evidence
 

@@ -30,7 +30,8 @@ fn serve_job() -> u8 needs { std.sys.Host } fails { Problem } {
     }
 }
 fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { Problem } {
-    if args == ["worker"] { return serve_job()? }
+    if args == ["worker"] { check_scope(false)?; return serve_job()? }
+    if args == ["scan"] || (args.len() == 4 && args[0] == "draft-evidence") { check_scope(true)? }
     let home = temp()?
     defer discard(home)
     let store = "${std.sys.Env.var("HOME").unwrap_or("")}/.local/share/remuda/credentials"

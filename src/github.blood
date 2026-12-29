@@ -11,12 +11,12 @@ struct Pull {
     marker: str,
     draft: bool,
 }
-fn pull(repo: str, item: str, draft: bool) -> Pull fails { Problem } {
+fn pull(repo: str, item: str, draft: bool) -> Pull needs { std.sys.Env } fails { Problem } {
     let head = text(get(item,"head"),"sha")
     let base = text(get(item,"base"),"sha")
     let id = number(item,"number")
     if !has(repos(),repo) || !sha(head) || !sha(base) || id == 0 { fail problem("invalid pull") }
-    let root = "repos/example-owner/${repo}"
+    let root = "repos/${owner()}/${repo}"
     let prefix = "<!-- ocr-v1 ${repo} ${id} "
     Pull { repo: repo.clone(),id,head: head.clone(),base,root: root.clone(),path: "${root}/pulls/${id}",prefix: prefix.clone(),marker: "${prefix}${head} -->",draft }
 }
@@ -29,7 +29,7 @@ fn token(home: str) -> str needs { std.sys.Host } fails { Problem } {
     let now = std.sys.Clock.wall().ns / 1000000000
     let cached = load(path) ?? "{}"
     if (std.json.decode<i64>(get(cached,"expiry")) ?? 0) > now { return text(cached,"token") }
-    let claims = obj([pair("iat",std.text.show(now-60)),pair("exp",std.text.show(now+480)),num("iss",10001)])
+    let claims = obj([pair("iat",std.text.show(now-60)),pair("exp",std.text.show(now+480)),num("iss",setting_id("APP_ID"))])
     let body = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.${std.enc.base64_str(claims,.UrlNoPad)}"
     save("${home}/claims",body)?
     let cmd = run_cmd("openssl",["dgst","-sha256","-sign","/run/secrets/ocr-app","${home}/claims"],10,"")
@@ -38,7 +38,7 @@ fn token(home: str) -> str needs { std.sys.Host } fails { Problem } {
     let jwt = "${body}.${std.enc.base64_str(sig.stdout,.UrlNoPad)}"
     let permissions = obj([kv("actions","read"),kv("pull_requests","write"),kv("statuses","write")])
     let request = obj([pair("repositories",std.json.encode(repos())),pair("permissions",permissions)])
-    let result = http(home,"https://api.github.com/app/installations/10002/access_tokens",jwt,"POST",request,30)?
+    let result = http(home,"https://api.github.com/app/installations/${setting_id("INSTALLATION_ID")}/access_tokens",jwt,"POST",request,30)?
     let value = text(result,"token")
     if value == "" { fail problem("authentication") }
     save(path,obj([kv("token",value),pair("expiry",std.text.show(now+3000))]))?
@@ -62,12 +62,12 @@ fn pages(home: str, path: str) -> Vec<str> needs { std.sys.Host } fails { Proble
         page += 1
     }
 }
-fn marked(comments: Vec<str>, prefix: str) -> bool {
-    for c in comments { if publisher(get(c,"user")) && text(c,"body").starts_with(prefix) { return true } }
+fn marked(comments: Vec<str>, prefix: str) -> bool needs { std.sys.Env } {
+    for c in comments { if publisher(get(c,"user"),owner(),setting_id("BOT_ID")) && text(c,"body").starts_with(prefix) { return true } }
     false
 }
-fn owner_draft(p: Pull, item: str) -> bool {
-    yes(item,"draft") && text(get(item,"user"),"login") == "example-owner" && text(get(get(item,"head"),"repo"),"full_name") == "example-owner/${p.repo}"
+fn owner_draft(p: Pull, item: str) -> bool needs { std.sys.Env } {
+    yes(item,"draft") && text(get(item,"user"),"login") == owner() && text(get(get(item,"head"),"repo"),"full_name") == "${owner()}/${p.repo}"
 }
 fn current(p: Pull, item: str) -> bool {
     text(item,"state") == "open" && text(get(item,"head"),"sha") == p.head && text(get(item,"base"),"sha") == p.base
@@ -82,12 +82,12 @@ fn eligible(home: str, p: Pull, item: str) -> Option<Access> needs { std.sys.Hos
     let comments = pages(home,"${p.root}/issues/${p.id}/comments")?
     if marked(comments,p.marker) { return .None }
     let auto = automatic(item)
-    let skip = skipped(item)
+    let skip = skipped(item,mentions())
     if !auto || skip {
         for c in comments {
-            let login = approved_login(c,p.head)
+            let login = approved_login(c,p.head,mentions())
             if login == "" { continue }
-            if login == "example-owner" || has(["admin","maintain","write"],text(read_api(home,"${p.root}/collaborators/${login}/permission")?,"permission")) {
+            if login == owner() || has(["admin","maintain","write"],text(read_api(home,"${p.root}/collaborators/${login}/permission")?,"permission")) {
                 return .Some(Access { comments: comments.clone(),skip: false })
             }
         }
@@ -120,7 +120,7 @@ fn upsert(home: str, p: Pull, comments: Vec<str>, body: str, notice: bool, creat
     let prefix = if notice { "<!-- ocr-notice-v1 ${p.repo} ${p.id} -->" } else { p.prefix.clone() }
     let full = if notice { "${prefix}\n\n${body}" } else { body.clone() }
     let old = ""
-    for c in comments { if bot(get(c,"user")) && text(c,"body").starts_with(prefix) { old = c.clone() } }
+    for c in comments { if bot(get(c,"user"),setting_id("BOT_ID")) && text(c,"body").starts_with(prefix) { old = c.clone() } }
     let data = obj([kv("body",full)])
     if old != "" {
         if text(old,"body") != full { let _ = api(home,"${p.root}/issues/comments/${number(old,"id")}","PATCH",data)? }

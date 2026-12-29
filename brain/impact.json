@@ -9,7 +9,8 @@
     "src/io.blood",
     "tests/run",
     ".github/workflows/*.yml",
-    ".github/actions/pr-test/action.yml"
+    ".github/actions/pr-test/action.yml",
+    "deployment.env.example"
   ],
   "brain/features/reviews.md": [
     "src/*.blood",
