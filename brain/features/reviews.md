@@ -10,6 +10,8 @@ The [dashboard](dashboard.md) reads a separate snapshot. Publishing and attempt 
 
 The [worker](../../src/worker.blood) supplies the same [Blood include rule](../decisions/DEC-20261229-103fc1-blood-review.md) to OCR preview and review. It writes the rule outside the Git repository. Blood files count toward the 30-file limit alongside other languages.
 
+The [publisher's configured baseline](../decisions/DEC-20261229-f7b794-repository-baselines.md) selects one set of approved Git objects for each repository. The worker reports the observed objects. A PR cannot pick its own profile.
+
 ## Sources
 
 [Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../testkit/integration.blood).
