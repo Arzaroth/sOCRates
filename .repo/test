@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+blood test --frozen
+mkdir -p target
+blood build --frozen --dev --symbols -o target/measured
+blood build socrates.fixture.main --dev --frozen -o target/fixture
+blood build socrates.integration.main --dev --frozen -o target/integration
+tests/run target/measured target/fixture target/integration

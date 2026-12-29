@@ -1,0 +1,190 @@
+namespace socrates.fixture
+
+priv fn option(args: Vec<str>, key: str) -> str {
+    for i in 1..args.len() {
+        if args[i-1] == key { return args[i].clone() }
+    }
+    ""
+}
+
+priv fn local_git(args: Vec<str>) needs { std.sys.Host } fails { std.sys.IoError, socrates.Problem } {
+    let n = args.len()
+    let cmd = std.sys.command("/usr/bin/git")
+    if n >= 3 && args[0] == "fetch" {
+        cmd.args = ["fetch", "--quiet", "/work/repo", args[n-2].clone(), args[n-1].clone()]
+        cmd.env = .Some(["PATH=/usr/bin:/bin", "GIT_ALLOW_PROTOCOL=file", "GIT_CONFIG_NOSYSTEM=1"])
+    } else {
+        cmd.args = args.clone()
+    }
+    let output = std.sys.run_bytes(cmd,0)?
+    if output.truncated || output.status != (.Code { code: 0 }) { fail socrates.problem("git") }
+    std.sys.Stdio.write_out(output.stdout)?
+}
+
+priv fn ocr(args: Vec<str>, scenario: str) -> str {
+    if socrates.has(args,"--preview") {
+        let count: u64 = if scenario == "large" { 31 } else if scenario == "empty" { 0 } else { 1 }
+        let files = if count == 0 { "[]" } else {
+            r#"[{"path":"maths.py","will_review":true,"insertions":1,"deletions":1}]"#
+        }
+        return "{\"files\":${files},\"reviewable_count\":${count},\"excluded_count\":0}"
+    }
+    let budget = option(args,"--max-tokens-budget")
+    assert budget == (if scenario == "delta" { "270000" } else { "540000" })
+    let done = if scenario == "partial" { "[]" } else { "[\"maths.py\"]" }
+    let coverage = "{\"selected\":[\"maths.py\"],\"completed\":${done},\"reused\":[],\"excluded\":[],\"failed\":[]}"
+    let finding = r#"{"path":"maths.py","severity":"HIGH","category":"correctness","content":"Wrong sign @someone <script> rmd-scoped-0123456789abcdefghijk","start_line":3,"existing_code":"    return a - b","suggestion_code":"anything"}"#
+    let comments = socrates.array([
+        finding.replace("HIGH","low"),
+        finding.replace("line\":3","line\":1"),
+        finding.clone(), finding.clone(),
+    ])
+    socrates.obj([
+        "\"status\":\"complete\"",
+        "\"summary\":{\"files_reviewed\":1,\"total_tokens\":${budget}}",
+        "\"manifest\":{\"terminal_state\":\"complete\",\"coverage\":${coverage}}",
+        "\"comments\":${comments}",
+    ])
+}
+
+priv fn comments(scenario: str, head: str) -> str {
+    let data: Vec<str> = []
+    let bot = r#"{"id":10003,"login":"example-reviewer[bot]"}"#
+    if socrates.has(["manual","override"],scenario) {
+        data.push("{\"id\":123,\"user\":{\"login\":\"writer\"},\"body\":\"/socrates review ${head}\"}")
+    }
+    if socrates.has(["old","retry","notice","failed","patch","override"],scenario) {
+        data.push("{\"id\":125,\"user\":${bot},\"body\":\"<!-- ocr-notice-v1 demo 7 -->\"}")
+    }
+    if socrates.has(["old","patch"],scenario) {
+        data.push("{\"id\":126,\"user\":${bot},\"body\":\"<!-- ocr-v1 demo 7 old -->\"}")
+    }
+    socrates.array(data)
+}
+
+priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if socrates.has(["retry","failed","notice"],scenario) {
+        return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502"
+    }
+    if scenario == "large" {
+        return "{\"too_large\":true,\"reviewable\":31,\"limit\":30,\"baseline\":{}}\n200"
+    }
+    if socrates.yes(body,"baseline_only") || scenario == "range" {
+        let evidence = socrates.yes(body,"evidence_only")
+        let reason = if scenario == "range" { ",\"reason\":\"range\"" } else { "" }
+        return "{\"baseline_only\":true,\"baseline\":{},\"evidence_only\":${evidence},\"comments\":[]${reason}}\n200"
+    }
+    let result = std.sys.Fs.read_text("/work/result")?
+    if scenario == "silent" || scenario == "empty" {
+        result = socrates.change(result,"comments","[]")
+        result = if scenario == "silent" { socrates.change(result,"analysis","\"\"") }
+                 else { socrates.change(result,"skipped","true") }
+    }
+    "${result}\n200"
+}
+
+priv fn github(scenario: str, url: str, body: str) -> str needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, socrates.Problem } {
+    let pr = std.sys.Fs.read_text("/work/pr")?
+    let head = socrates.text(socrates.get(pr,"head"),"sha")
+    let base = socrates.text(socrates.get(pr,"base"),"sha")
+    let data = "{}"
+    let status: u64 = 200
+    if url.ends_with("/access_tokens") {
+        assert url.ends_with("/app/installations/10002/access_tokens")
+        assert socrates.get(body,"repositories") == r#"["demo","sample"]"#
+        let perms = std.json.decode<Map<str,str>>(socrates.get(body,"permissions")) catch { _ => fail socrates.problem("missing permissions") }
+        assert perms.len() == 3
+        assert perms.get_cloned("actions") == .Some("read")
+        assert perms.get_cloned("pull_requests") == .Some("write")
+        assert perms.get_cloned("statuses") == .Some("write")
+        data = r#"{"token":"fixture"}"#
+    } else if url.contains("/pulls?") {
+        assert url.contains("/repos/example-owner/")
+        data = if url.contains("/demo/") { "[${pr}]" } else { "[]" }
+    } else if url.contains("/actions/artifacts?") {
+        if scenario == "compare" {
+            let name = "pr-evidence-7-${head}-${base}"
+            let hash = socrates.digest("/work/archive.zip")?
+            let item = socrates.obj([
+                socrates.kv("name",name), socrates.kv("digest","sha256:${hash}"),
+                "\"expired\":false", "\"size_in_bytes\":450", "\"id\":17", "\"workflow_run\":{\"id\":14}",
+            ])
+            data = "{\"artifacts\":[${item}]}"
+        }
+    } else if url.contains("/actions/runs/") {
+        data = socrates.obj([
+            "\"event\":\"pull_request\"", "\"path\":\".github/workflows/evidence.yml\"",
+            "\"conclusion\":\"success\"", socrates.kv("head_sha",head),
+            "\"head_repository\":{\"full_name\":\"example-owner/demo\"}",
+        ])
+    } else if url.ends_with("/pulls/7") {
+        data = if scenario == "stale" { pr.replace(head,"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee") } else { pr.clone() }
+    } else if url.contains("/comments?") {
+        data = comments(scenario,head)
+    } else if url.contains("/collaborators/") {
+        data = r#"{"permission":"write"}"#
+    } else if url.contains("/check-runs?") {
+        data = r#"{"check_runs":[{"name":"test","app":{"id":3},"conclusion":"success","started_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:01:00Z"}]}"#
+    } else if url.ends_with("/status") {
+        data = r#"{"statuses":[{"context":"build","state":"success"}]}"#
+    } else if url.contains("/files?") {
+        data = r#"[{"filename":"maths.py","patch":"@@ -2,2 +2,2 @@\n ctx\n-a\n+b"}]"#
+    } else if url.contains("/reviews?") {
+        data = "[]"
+    } else if url.contains("/artifacts/") {
+        status = match scenario { "fallback" => 422, "uncached" => 500, _ => 200 }
+        data = r#"{"number":23}"#
+    } else if url.ends_with("/reviews") && scenario == "fallback" {
+        status = 422
+    } else if url.contains("/issues/comments/") && scenario == "notice" {
+        status = 503
+    } else if url.contains("/statuses/") && scenario == "forbidden" {
+        status = 403
+    }
+    "${data}\n${status}"
+}
+
+priv fn curl(args: Vec<str>, scenario: str) -> str needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, socrates.Problem } {
+    if socrates.has(args,"-K") {
+        assert !socrates.has(args,"-H")
+        std.sys.Fs.write(option(args,"-o"),std.sys.Fs.read("/work/archive.zip")?)?
+        return ""
+    }
+    let url = args[args.len()-1].clone()
+    let payload = option(args,"--data-binary")
+    let body = if payload == "" { "{}" } else { std.sys.Fs.read_text(payload[1..].clone())? }
+    let log = std.sys.Fs.open("/work/log",.Append)?
+    defer std.sys.Fs.close_quiet(move log)
+    let record = socrates.array([socrates.q(option(args,"-X")),socrates.q(url),body.clone()])
+    std.sys.Fs.write_all(log,"${record}\n")?
+    if url.ends_with("/zip") { return "https://x.actions.githubusercontent.com/download" }
+    if url.starts_with("http://worker:") { return worker(scenario,body)? }
+    if url.starts_with("http://127.0.0.1:") {
+        let content = r#"{"summary":"Changes addition","impact":"low","reason":"One line","confidence":"high","limits":"Check math","areas":[{"path":"maths.py","change":"Subtracts"}],"steps":[{"source":"Input","target":"Sum","action":"Subtract"}]}"#
+        return "{\"choices\":[{\"message\":{\"content\":${socrates.q(content)}}}]}\n200"
+    }
+    assert url.starts_with("https://api.github.com/")
+    let header = option(args,"-H")
+    assert std.sys.Fs.read_text(header[1..].clone())?.contains("Authorization: Bearer ")
+    github(scenario,url,body)?
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, socrates.Problem } {
+    let .Some(path) = std.os.argv0_bytes() else { fail socrates.problem("fixture name") }
+    let parts = path.to_str()?.split("/")
+    let args = std.os.args()
+    let scenario = std.sys.Fs.read_text("/work/case")?
+    match parts[parts.len()-1] {
+        "git" => local_git(args)?,
+        "ocr" => {
+            let rule = std.sys.Fs.read_text(option(args,"--rule"))?
+            assert socrates.get(rule,"include") == r#"["**/*.blood"]"#
+            let output = ocr(args,scenario)
+            if scenario == "smoke" {
+                std.sys.Stdio.write_out(output.replace("maths.py","maths.blood").replace("return a - b","a - b"))?
+            } else { std.sys.Stdio.write_out(output)? }
+        },
+        "curl" => std.sys.Stdio.write_out(curl(args,scenario)?)?,
+        _ => fail socrates.problem("unexpected fixture"),
+    }
+}

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+bot=/opt/ocr/socrates
+case "$1" in
+  worker)
+    socat TCP-LISTEN:8317,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/ocr/remuda.sock &
+    socat TCP-LISTEN:8080,reuseaddr,fork,max-children=1 EXEC:"$bot worker" &
+    ;;
+  publisher)
+    rm -f /dispatch/scan.sock
+    socat UNIX-LISTEN:/dispatch/scan.sock,mode=0666,reuseaddr,fork,max-children=1 EXEC:"/opt/ocr/service manual" &
+    (
+      while true; do
+        flock /state/scan.lock "$bot" scan || echo "Scheduled scan failed" >&2
+        sleep 60
+      done
+    ) &
+    ;;
+  manual)
+    if flock /state/scan.lock "$bot" scan; then printf ok; else printf error; fi
+    exit
+    ;;
+  trigger)
+    [[ $(timeout 2400 socat -u UNIX-CONNECT:/dispatch/scan.sock STDOUT) == ok ]]
+    echo "Repository scan complete."
+    exit
+    ;;
+  *) exit 2 ;;
+esac
+wait -n
+exit 1

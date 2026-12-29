@@ -1,0 +1,80 @@
+namespace socrates
+
+struct Problem { message: str }
+fn problem(s: str) -> Problem { Problem { message: s.clone() } }
+
+fn run_cmd(program: str, args: Vec<str>, seconds: u64, home: str) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = seconds * 1000000000
+    if home != "" {
+        cmd.cwd = "${home}/repo"
+        cmd.env = .Some(["PATH=/usr/local/bin:/usr/bin:/bin", "HOME=${home}", "LC_ALL=C.UTF-8", "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=https"])
+    }
+    cmd
+}
+fn checked(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { Problem } {
+    let out = std.sys.Process.run_status(cmd) catch { _ => fail problem(cmd.program) }
+    if out.timed_out { fail problem("timeout") }
+    if out.status != (.Code { code: 0 }) { fail problem(cmd.program) }
+    out.stdout
+}
+fn exec(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    checked(run_cmd(program,args,30,""))?
+}
+fn git(home: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    checked(run_cmd("git",args,100,home))?.trim_end()
+}
+fn load(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.read_text(path) catch { _ => fail problem("read") }
+}
+fn save(path: str, data: str) needs { std.sys.Fs } fails { Problem } {
+    std.sys.write_text(path,data) catch { _ => fail problem("save") }
+}
+fn remove(path: str) needs { std.sys.Fs } fails { Problem } {
+    if std.sys.Fs.exists(path) catch { _ => fail problem("stat") } {
+        std.sys.Fs.remove(path) catch { _ => fail problem("remove") }
+    }
+}
+fn dir(path: str) needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.make_dir_all(path) catch { _ => fail problem("mkdir") }
+}
+fn valid(doc: str) -> bool {
+    let c = std.json.Cursor.new(std.bytes.of_str(doc))
+    let dst = c.next_doc() catch { std.json.Bad { .. } => return false }
+    if dst is .None { return false }
+    c.at_end()
+}
+fn clip(s: str, limit: u64) -> str {
+    if s.len() <= limit { return s.clone() }
+    s[0..std.text.floor_char_boundary(s,limit)].clone()
+}
+fn temp() -> str needs { std.sys.Process } fails { Problem } {
+    exec("mktemp",["-d","/tmp/socrates.XXXXXXXXXX"])?.trim()
+}
+fn discard(home: str) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.remove_tree(home) catch { _ => std.sys.Stdio.eprintln("Temporary directory cleanup failed") }
+}
+fn http(home: str, url: str, token: str, method: str, body: str, seconds: u64) -> str needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let headers = "${home}/headers"
+    let payload = "${home}/body"
+    let auth = if token.is_empty() { "" } else { "Authorization: Bearer ${token}\n" }
+    if token.contains("\n") || token.contains("\r") { fail problem("token") }
+    save(headers,"${auth}Content-Type: application/json\nAccept: application/vnd.github+json\nX-GitHub-Api-Version: 2026-03-10\n")?
+    let args: Vec<str> = ["-q","-sS","--max-filesize","16000000","-H","@${headers}","-X",method.clone(),"-w","\n%{http_code}"]
+    if body != "" {
+        save(payload,body)?
+        args.push("--data-binary")
+        args.push("@${payload}")
+    }
+    args.push(url.clone())
+    let out = checked(run_cmd("curl",args,seconds,""))?
+    if out.len() < 4 || out.byte(out.len()-4) != '\n' { fail problem("http") }
+    let status = out[out.len()-3..].clone()
+    let data = out[0..out.len()-4].clone()
+    if status == "502" && url == "http://worker:8080/review" {
+        return obj([kv("error","502"),pair("report",if valid(data) { data.clone() } else { "{}" })])
+    }
+    if !status.starts_with("2") || !valid(data) { fail problem("http ${status}") }
+    data
+}

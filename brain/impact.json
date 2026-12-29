@@ -1,0 +1,19 @@
+{
+  "brain/architecture/services.md": [
+    ".github/workflows/test.yml",
+    "Dockerfile",
+    "compose.yaml",
+    "deploy/*",
+    "systemd/*",
+    "src/routing.blood",
+    "src/main.blood",
+    "src/io.blood",
+    "tests/run",
+    "deployment.env.example"
+  ],
+  "brain/features/reviews.md": [
+    "src/*.blood",
+    "testkit/*.blood",
+    ".repo/scenario.py"
+  ]
+}

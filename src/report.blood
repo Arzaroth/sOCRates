@@ -1,0 +1,190 @@
+namespace socrates
+
+fn clean(s: str) -> str {
+    let value = ""
+    for c in s.chars() {
+        if c == 10 || (c >= 32 && !(c >= 127 && c <= 159) && !(c >= 0x200b && c <= 0x206f)) { std.text.push_scalar(mut value,c) }
+    }
+    let parts = value.split("rmd-")
+    let out = parts[0].clone()
+    for i in 1..parts.len() {
+        let part = parts[i].clone()
+        let n: u64 = 0
+        while n < part.len() {
+            let b = part.byte(n)
+            if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_') { break }
+            n += 1
+        }
+        if n >= 20 { out.push("[redacted]"); out.push(part[n..]) }
+        else { out.push("rmd-"); out.push(part) }
+    }
+    out
+}
+fn html(s: str) -> str { clean(s).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;") }
+fn block(s: str) -> str { join(["    ",clean(s).replace("@","＠").replace("\n","\n    ")]) }
+fn verdict(r: str) -> str {
+    if yes(r,"skipped") { return "No supported files" }
+    let comments = list(r,"comments")
+    if text(r,"previous") != "" { return if comments.is_empty() { "No new blockers in follow-up" } else { "New blockers in follow-up" } }
+    for f in comments { if major(level_of(f)) { return "High-priority findings" } }
+    if comments.is_empty() { "No findings reported" } else { "Findings to review" }
+}
+fn cause(report: str) -> str {
+    let done = number(report,"done")
+    let selected = number(report,"selected")
+    if yes(report,"too_large") { return "${number(report,"reviewable")} reviewable files, limit 30" }
+    match text(report,"reason") {
+        "budget" => "Token budget used up after ${done} of ${selected} files",
+        "incomplete" => "Only ${done} of ${selected} files completed",
+        "unavailable" => "The model backend did not respond",
+        "timeout" => "The review ran out of time",
+        "range" => "The branch was rebased or merged since the last review",
+        _ => "The review worker failed",
+    }
+}
+fn repr(s: str) -> str {
+    let quote = if s.contains("'") && !s.contains("\"") { "\"" } else { "'" }
+    let value = s.replace("\\","\\\\").replace(quote,"\\${quote}").replace("\n","\\n").replace("\t","\\t").replace("\r","\\r")
+    "${quote}${value}${quote}"
+}
+fn classify(home: str, mut r: str, old: str) -> str needs { std.sys.Host } fails { Problem } {
+    let delta = text(r,"previous") != ""
+    let issues = if delta && old != "" { old.clone() } else { "{}" }
+    let comments: Vec<str> = []
+    for f in list(r,"comments") {
+        let category = if get(f,"category").starts_with("\"") { repr(text(f,"category")) } else { "None" }
+        let code = text(f,"existing_code").trim()
+        let body = if code == "" { text(f,"content") } else { code.clone() }
+        save("${home}/identity","(${repr(text(f,"path"))}, ${category}, ${repr(body)})")?
+        let id = clip(digest("${home}/identity")?,24)
+        if delta && get(old,id) != "" { continue }
+        while get(issues,id) != "" { id.push("+") }
+        let state = if get(old,id) != "" { "Recurring" } else { "New" }
+        comments.push(change(change(f,"id",q(id)),"state",q(state)))
+        issues = change(issues,id,obj([kv("path",text(f,"path")),num("start_line",number(f,"start_line")),kv("content",text(f,"content")),kv("severity",text(f,"severity"))]))
+    }
+    let absent: Vec<str> = []
+    for k in keys(old) { if get(issues,k) == "" { absent.push(get(old,k)) } }
+    r = change(change(r,"comments",array(comments)),"absent",array(absent))
+    issues
+}
+fn scope_line(p: Pull, r: str) -> str {
+    let previous = text(r,"previous")
+    if previous != "" { return "Final review (2/2) · ${clip(previous,12)}..${clip(p.head,12)} only. Earlier findings were not rechecked." }
+    "Initial review · One follow-up available on new commits."
+}
+fn summary(p: Pull, r: str, link: str, inline: bool) -> str {
+    let lines: Vec<str> = [p.marker.clone(),scope_line(p,r),"### sOCRates · ${verdict(r)}","\x60${clip(p.head,12)}\x60 · ${number(r,"files")} reviewed · ${number(r,"excluded")} excluded"]
+    let details = ""
+    let fresh: u64 = 0
+    let comments = list(r,"comments")
+    for f in comments {
+        if text(f,"state") == "New" { fresh += 1 }
+        if inline && link != "" && yes(f,"inline") { continue }
+        let row = block("${text(f,"severity")} · ${text(f,"path")}:${number(f,"start_line")}\n${text(f,"content")}")
+        if details.len()+row.len() > 40000 { details.push("\n\nAdditional findings omitted due to size."); break }
+        details.push("\n\n${row}")
+    }
+    if yes(r,"skipped") { lines.push("Review skipped. No supported files.") }
+    else {
+        lines.push("${fresh} new · ${comments.len()-fresh} recurring · ${list(r,"absent").len()} no longer reported")
+        if text(r,"impact") != "" { lines.push("${text(r,"impact")} impact · ${text(r,"confidence")} confidence in assessment") }
+        if text(r,"analysis") != "" { lines.push(block(clip(clean(text(r,"analysis")),550))) }
+        else if text(r,"previous") == "" { lines.push("Behavior analysis unavailable. Findings are independent of this step.") }
+    }
+    if link == "" { lines.push("Artifact unavailable. See findings below.") }
+    else { lines.push("[Open the review artifact](${link})") }
+    if details != "" { lines.push("<details><summary>Findings outside inline comments</summary>${details}\n\n</details>") }
+    std.text.join(lines,"\n\n")
+}
+fn page(title: str) -> str {
+    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><title>${title}</title><style>:root{color-scheme:light dark}body{font:15px/1.55 system-ui;max-width:1100px;margin:3%;overflow-wrap:anywhere}header{color:light-dark(#11675a,#65d6cc);font-weight:650}section,td,th{padding:10px;border-bottom:1px solid #87878760}pre{white-space:pre-wrap}table{width:100%;text-align:left;font-variant-numeric:tabular-nums}img{max-width:48%}small{opacity:.8}</style><body>"
+}
+fn table(data: Vec<str>) -> str {
+    let out = "<table><tr><th>Metric</th><th>Base</th><th>Head</th><th>Change</th></tr>"
+    for row in data {
+        let cells = rows(row)
+        if cells.len() != 3 { continue }
+        let a = std.json.decode<f64>(cells[1]) ?? 0.0
+        let b = std.json.decode<f64>(cells[2]) ?? 0.0
+        let delta = "n/a"
+        if a > 0.0 {
+            delta = ""
+            std.text.push_f64(mut delta,(b/a-1.0)*100.0,1)
+            delta.push("%")
+        }
+        let label = std.json.decode<str>(cells[0]) ?? ""
+        out.push("<tr><td>${html(label)}</td><td>${html(cells[1])}</td><td>${html(cells[2])}</td><td>${delta}</td></tr>")
+    }
+    out.push("</table>")
+    out
+}
+fn image(data: str, small: bool) -> str fails { Problem } {
+    let s = std.json.decode<str>(data) catch { _ => fail problem("image") }
+    let raw = std.enc.base64_decode_vec(s,.Standard) catch { _ => fail problem("image") }
+    if !png(raw) || (small && (dimension(raw,16)>800 || dimension(raw,20)>640)) { fail problem("image") }
+    "<img alt=\"Snapshot\" src=\"data:image/png;base64,${std.enc.base64_str(raw,.Standard)}\">"
+}
+fn artifact(p: Pull, r: str, history: Vec<str>) -> str {
+    let out = page("sOCRates")
+    out.push("<header>sOCRates · ${p.repo} #${p.id} · ${clip(p.head,12)}</header>")
+    if yes(r,"evidence_only") { out.push("<h1>Git evidence</h1><p>No model review.</p>") }
+    else {
+        out.push("<h1>${verdict(r)}</h1><p>${html(scope_line(p,r))}</p><p>${html(text(r,"analysis"))}</p>")
+        for k in ["impact","reason","confidence","limits"] { out.push("<p><b>${k}</b> ${html(text(r,k))}</p>") }
+        out.push("<small>Static review only · ${number(r,"files")} reviewed · ${number(r,"excluded")} excluded</small>")
+    }
+    for k in ["comments","absent"] {
+        for f in list(r,k) {
+            let state = if k == "absent" { "No longer reported" } else { text(f,"state") }
+            out.push("<section><b>${html(state)} · ${html(text(f,"severity"))}</b> ${html(text(f,"path"))}:${number(f,"start_line")}<pre>${html(text(f,"content"))}</pre></section>")
+        }
+    }
+    for f in list(r,"changes") {
+        let path = text(f,"path")
+        let detail = if yes(f,"will_review") { text(get(r,"areas"),path) } else { "Excluded" }
+        out.push("<p><code>${html(path)}</code> +${number(f,"insertions")} / -${number(f,"deletions")} ${html(detail)}</p>")
+    }
+    let comparison = get(r,"comparison")
+    for key in ["measurements","bytes","ci"] {
+        let data = list(comparison,key)
+        let title = if key == "measurements" { "Repository measurements" } else if key == "bytes" { "Changed file sizes in bytes" } else { "Successful CI jobs in seconds" }
+        out.push("<h2>${title}</h2>")
+        if data.is_empty() { out.push("<p>No paired application data.</p>") } else { out.push(table(data)) }
+    }
+    if list(comparison,"screens").is_empty() { out.push("<p>No comparable PNG snapshots.</p>") }
+    for row in list(comparison,"screens") {
+        let fields = rows(row)
+        if fields.len() != 3 { continue }
+        out.push("<h3>${html(std.json.decode<str>(fields[0]) ?? "")}</h3>")
+        for i in 1..3 { out.push(image(fields[i],false) ?? "<small>Unavailable</small>") }
+    }
+    for contract in list(r,"contracts") {
+        let mark = if yes(contract,"updated") { "Updated" } else { "Check documentation" }
+        let paths = std.json.decode<Vec<str>>(get(contract,"paths")) ?? []
+        out.push("<section><b>${mark} · ${html(text(contract,"page"))}</b><br>${html(std.text.join(paths,", "))}</section>")
+    }
+    for step in list(r,"steps") {
+        let flow = std.json.decode<Vec<str>>(step) ?? []
+        if flow.len() == 3 { out.push("<p>${html(flow[0])} → ${html(flow[1])} · ${html(flow[2])}</p>") }
+    }
+    let before = list(comparison,"prior_edges")
+    let after = list(r,"edges")
+    if !before.is_empty() || !after.is_empty() { out.push("<h2>Inferred dependencies</h2>") }
+    for edge in after {
+        let values = std.json.decode<Vec<str>>(edge) ?? []
+        let mark = if has(before,edge) { "Unchanged" } else { "Added" }
+        if values.len() == 2 { out.push("<p>${html(values[0])} <svg width=\"48\" height=\"12\"><path stroke=\"currentColor\" fill=\"none\" d=\"M0 6H44L38 1M44 6L38 11\"/></svg> ${html(values[1])} · ${mark}</p>") }
+    }
+    for edge in before {
+        if has(after,edge) { continue }
+        let values = std.json.decode<Vec<str>>(edge) ?? []
+        if values.len() == 2 { out.push("<p>${html(values[0])} <svg width=\"48\" height=\"12\"><path stroke=\"currentColor\" stroke-dasharray=\"4 3\" d=\"M0 6H44\"/></svg> ${html(values[1])} · Removed</p>") }
+    }
+    if !list(r,"checks").is_empty() { out.push("<h2>Verification</h2>") }
+    for check in list(r,"checks") { out.push("<p>${html(text(check,"name"))} · ${html(text(check,"state"))}</p>") }
+    if !history.is_empty() { out.push("<h2>Review history</h2>") }
+    for item in history { out.push("<p>${html(clip(text(item,"head"),12))} · ${html(text(item,"verdict"))} · ${number(item,"count")} findings</p>") }
+    out.push("</body></html>")
+    out
+}

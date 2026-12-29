@@ -1,0 +1,75 @@
+namespace socrates
+
+test "attempt ledger and delta" {
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    assert sha(a) && !sha("foo") && !sha(a.replace("a","g"))
+    assert plan("","","a","b",false) == Plan.Initial
+    let first = reserve("{}","",a)
+    assert plan(first,"",a,b,false) == Plan.Done
+    assert plan(first,"",b,a,false) == Plan.Baseline
+    let retry = change(first,"worker_502",q(a))
+    assert plan(retry,"",a,b,false) == Plan.Initial
+    let last = reserve(retry,"",a)
+    assert plan(last,"",b,a,false) == Plan.Baseline
+    assert plan(last,"",a,b,false) == Plan.Done
+    let published = change(first,"history",array([obj([kv("head",a)])]))
+    assert plan(published,"",b,a,false) == (Plan.Followup { previous: a.clone() })
+    assert plan(change(published,"blocked","true"),"",b,a,false) == Plan.Baseline
+    let pending = obj([kv("head",a),kv("base",b),pair("result","{}"),num("attempts",2)])
+    assert plan("",pending,a,b,false) == Plan.Cached
+    assert attempts("",pending) == [q(a),q(a)]
+    assert plan("",pending,a,b,true) == Plan.Baseline
+    assert plan(change(first,"skipped",q(a)),"",a,b,true) == Plan.Done
+    assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,a,false) == Plan.Done
+    assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,b,false) == Plan.Initial
+}
+test "only standalone commands and eligible humans" {
+    let names: Vec<str> = ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"]
+    for name in names {
+        assert skipped(obj([kv("body","line\n${name} skip  ")]),names)
+        assert !skipped(obj([kv("body","    ${name} skip")]),names)
+        let comment = obj([kv("body","${name} review abc"),pair("user",obj([kv("login","a-b")]))])
+        assert approved_login(comment,"abc",names) == "a-b"
+        assert approved_login(comment,"123",names) == ""
+        assert approved_login(comment.replace("a-b","a/b"),"abc",names) == ""
+    }
+    assert !automatic("{}")
+    assert !publisher("{\"login\":\"example-reviewer[bot]\"}","example-owner",10003)
+    assert publisher("{\"id\":10003}","example-owner",10003)
+    assert publisher("{\"login\":\"example-owner\"}","example-owner",10003)
+}
+test "added lines and scope" {
+    let diff = "@@ -1,2 +2,2 @@\n ctx\n-old\n+new\n@@ -5 +6 @@\n+more\n@@ -9 +11,0 @@\n-delete"
+    assert added(diff,2) && added(diff,3) && added(diff,6)
+    assert !added(diff,0) && !added(diff,4) && !added(diff,11)
+    assert !added_line(diff,2) && added_line(diff,3) && added_line(diff,6)
+    assert !added_line(diff,11)
+    assert matches("src/a/file.blood","src/*.blood")
+    assert !matches("src/a/file.c","src/*.blood")
+    assert !artifact_url("https://x.actions.githubusercontent.com@host.invalid/object")
+    assert !artifact_url("https://x.actions.githubusercontent.com\\@evil.test/object")
+    assert artifact_url("https://x.actions.githubusercontent.com/object")
+}
+test "reject incomplete runs and sanitize untrusted prose" {
+    let manifest = "{\"coverage\":{\"selected\":[1,2],\"completed\":[1],\"reused\":[2]},\"terminal_state\":\"complete\"}"
+    let result = obj([pair("manifest",manifest),kv("status","complete"),pair("summary","{\"total_tokens\":270000}")])
+    assert complete(result,true,270000) == ""
+    assert text(complete(result,false,270000),"reason") == "budget"
+    assert text(complete(result,false,540000),"reason") == "incomplete"
+    assert text(complete(result.replace("270000","0"),false,540000),"reason") == "unavailable"
+    assert !valid("{}[]")
+    assert clean("ok rmd-scoped-0123456789abcdefghijk.") == "ok [redacted]."
+    assert html("<script>") == "&lt;script&gt;"
+    assert !block("@owner").contains("@")
+}
+
+test "configuration cannot broaden trust or escape a directory" {
+    for name in ["","..",".","a/b","x y","a?b","x#frag","%2f","demo,other","a\nb"] {
+        assert !component(name)
+    }
+    assert component("a-b.c_9")
+    assert !publisher("{}","",0)
+    assert !publisher("{\"login\":\"someone\"}","other",10003)
+    assert !skipped("{\"body\":\"@unconfigured skip\"}",["/socrates"])
+}

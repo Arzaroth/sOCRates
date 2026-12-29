@@ -1,0 +1,6 @@
+namespace socrates.measure
+
+pub fn main() needs { std.sys.Env } {
+    let patch = std.os.args()[0].clone()
+    for _ in 0..1000 { assert socrates.added_line(patch,10) }
+}

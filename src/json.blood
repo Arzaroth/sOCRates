@@ -1,0 +1,56 @@
+namespace socrates
+
+fn join(parts: Vec<str>) -> str { std.text.join(parts, "") }
+fn q(s: str) -> str { std.json.encode(s) }
+fn array(rows: Vec<str>) -> str { join(["[",std.text.join(rows, ","),"]"]) }
+fn obj(fields: Vec<str>) -> str { join(["{",std.text.join(fields, ","),"}"]) }
+fn pair(name: str, raw: str) -> str { join([q(name),":",raw.clone()]) }
+fn kv(name: str, value: str) -> str { pair(name, q(value)) }
+fn num(name: str, value: u64) -> str { pair(name, std.text.show(value)) }
+fn get(doc: str, key: str) -> str {
+    let c = std.json.Cursor.new(std.bytes.of_str(doc))
+    let v = c.field(key) catch { std.json.Bad { .. } => return "" }
+    let raw = v.raw() catch { std.json.Bad { .. } => return "" }
+    std.text.from_utf8_slice(raw) ?? ""
+}
+fn text(doc: str, key: str) -> str { std.json.decode<str>(get(doc, key)) ?? "" }
+fn number(doc: str, key: str) -> u64 { std.json.decode<u64>(get(doc, key)) ?? 0 }
+fn yes(doc: str, key: str) -> bool { get(doc, key) == "true" }
+fn rows(doc: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let c = std.json.Cursor.new(std.bytes.of_str(doc))
+    loop {
+        let v = c.next_elem() catch { std.json.Bad { .. } => return [] }
+        let .Some(child) = v else { return out }
+        let raw = child.raw() catch { std.json.Bad { .. } => return [] }
+        out.push(std.text.from_utf8_slice(raw) ?? "")
+    }
+}
+fn list(doc: str, key: str) -> Vec<str> { rows(get(doc, key)) }
+fn change(doc: str, key: str, raw: str) -> str {
+    let fields: Vec<str> = []
+    let c = std.json.Cursor.new(std.bytes.of_str(doc))
+    loop {
+        let v = c.next_field() catch { std.json.Bad { .. } => break }
+        let .Some(field) = v else { break }
+        let name = std.text.from_utf8_slice(field.key_raw) ?? ""
+        if name != key {
+            let value = field.value.raw() catch { std.json.Bad { .. } => break }
+            fields.push(join(["\"",name,"\":",std.text.from_utf8_slice(value) ?? "null"]))
+        }
+    }
+    if raw != "" { fields.push(pair(key, raw)) }
+    obj(fields)
+}
+fn has(values: Vec<str>, value: str) -> bool {
+    for s in values { if s == value { return true } }
+    false
+}
+fn sha(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for i in 0..40 {
+        let b = s.byte(i)
+        if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}

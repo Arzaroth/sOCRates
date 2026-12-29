@@ -1,0 +1,137 @@
+namespace socrates
+
+fn keys(doc: str) -> Vec<str> {
+    let c = std.json.Cursor.new(std.bytes.of_str(doc))
+    let out: Vec<str> = []
+    loop {
+        let v = c.next_field() catch { std.json.Bad { .. } => return [] }
+        let .Some(f) = v else { return out }
+        let raw = std.text.from_utf8_slice(f.key_raw) ?? ""
+        out.push(std.json.decode<str>("\"${raw}\"") ?? "")
+    }
+}
+fn baseline(home: str, head: str) -> str needs { std.sys.Process } fails { Problem } {
+    let args: Vec<str> = ["ls-tree",head.clone(),"--"]
+    for path in keys(pins()) { args.push(path.clone()) }
+    let entries: Vec<str> = []
+    for row in git(home,args)?.lines() {
+        let cols = row.split("\t")
+        if cols.len() == 2 { entries.push(kv(cols[1],cols[0])) }
+    }
+    obj(entries)
+}
+fn patch(home: str, base: str, head: str, path: str, context: str) -> str needs { std.sys.Process } fails { Problem } {
+    git(home,["--literal-pathspecs","diff","--no-ext-diff","--no-textconv","--no-renames",context.clone(),base.clone(),head.clone(),"--",path.clone()])?
+}
+fn filter_findings(home: str, base: str, head: str, files: Vec<str>, comments: Vec<str>, followup: bool) -> Vec<str> needs { std.sys.Process } fails { Problem } {
+    let kept: Vec<str> = []
+    let seen: Vec<str> = []
+    let selected: Vec<str> = []
+    for f in files { if yes(f,"will_review") { selected.push(text(f,"path")) } }
+    let patches = Map.new<str,str>()
+    for f in comments {
+        let path = text(f,"path")
+        let line = number(f,"start_line")
+        let id = "${path}:${line}"
+        let level = level_of(f)
+        if line == 0 || !has(selected,path) || has(seen,id) || (!major(level) && (followup || level != "medium")) { continue }
+        if !patches.contains(path) { patches.insert(path.clone(),patch(home,base,head,path,"-U0")?) }
+        if !added(patches.get_cloned(path) ?? "",line) { continue }
+        let fields: Vec<str> = []
+        for k in ["path","start_line","content","severity","category","existing_code"] {
+            if get(f,k) != "" { fields.push(pair(k,get(f,k))) }
+        }
+        seen.push(id)
+        kept.push(obj(fields))
+    }
+    kept
+}
+fn smoke_repo(home: str) -> str needs { std.sys.Host } fails { Problem } {
+    let base = ""
+    for op in ["+","-"] {
+        save("${home}/repo/maths.blood","namespace maths\nfn add(a: i64, b: i64) -> i64 {\n    a ${op} b\n}\n")?
+        let _ = git(home,["add","maths.blood"])?
+        let _ = git(home,["-c","user.name=OCR","-c","user.email=ocr@example.invalid","commit","-qm","test fixture"])?
+        if op == "+" { base = git(home,["rev-parse","HEAD"])? }
+    }
+    remove("${home}/repo/maths.blood")?
+    obj([kv("base",base),kv("head",git(home,["rev-parse","HEAD"])?)])
+}
+fn fetch(home: str, name: str, base: str, head: str) needs { std.sys.Env, std.sys.Process } fails { Problem } {
+    if !has(repos(),name) || !sha(base) || !sha(head) { fail problem("input") }
+    let url = "https://github.com/${owner()}/${name}.git"
+    let _ = git(home,["fetch","--no-tags","--no-recurse-submodules","--filter=blob:none",url.clone(),base.clone(),head.clone()])?
+    let _ = git(home,["remote","add","origin",url.clone()])?
+    let _ = git(home,["config","remote.origin.promisor","true"])?
+    let _ = git(home,["config","remote.origin.partialclonefilter","blob:none"])?
+    let _ = git(home,["update-ref","HEAD",head.clone()])?
+}
+fn range_ok(home: str, fork: str, previous: str, head: str) -> bool needs { std.sys.Process } fails { Problem } {
+    sha(previous) && git(home,["merge-base",previous.clone(),head.clone()])? == previous &&
+    git(home,["merge-base",fork.clone(),previous.clone()])? == fork &&
+    git(home,["rev-list","--merges","--max-count=1","${previous}..${head}"])?.is_empty()
+}
+fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem } {
+    if !valid(input) || input.len() > 512 { fail problem("input") }
+    dir("${home}/repo")?
+    dir("${home}/.opencodereview")?
+    let _ = git(home,["init","--quiet","--template="])?
+    let smoke = yes(input,"smoke") && keys(input).len() == 1
+    let job = if smoke { smoke_repo(home)? } else { input.clone() }
+    let base = text(job,"base")
+    let head = text(job,"head")
+    let previous = text(job,"previous")
+    if !smoke { fetch(home,text(job,"repo"),base,head)? }
+    let entries = baseline(home,head)?
+    let only = obj(["\"baseline_only\":true",pair("baseline",entries)])
+    if yes(job,"baseline_only") {
+        if !yes(job,"evidence_only") { return only }
+        return static_evidence(home,base,head,only) ?? only.clone()
+    }
+    let fork = git(home,["merge-base",base.clone(),head.clone()])?
+    let delta = !previous.is_empty()
+    if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(only,"reason",q("range")) }
+    let start = if delta { previous.clone() } else { fork.clone() }
+    let policy = review_scope()
+    if delta { policy.push(" Only new major failures in this follow-up.") }
+    let config = load("/run/ocr/config.json")?
+    save("${home}/.opencodereview/config.json",config)?
+    let rule = "${home}/review-rule.json"
+    save(rule,r#"{"rules":[],"include":["**/*.blood"]}"#)?
+    let args: Vec<str> = ["review","--from",start.clone(),"--to",head.clone(),"--rule",rule,"--format","json","--audience","agent","--background",policy]
+    let peek = args.clone()
+    peek.push("--preview")
+    let preview = checked(run_cmd("ocr",peek,120,home))?
+    let count = std.json.decode<u64>(get(preview,"reviewable_count")) catch { _ => fail problem("preview") }
+    if count > 30 { return obj(["\"too_large\":true",num("reviewable",count),num("limit",30),pair("baseline",entries)]) }
+    let files = list(preview,"files")
+    let selected: u64 = 0
+    for file in files { if yes(file,"will_review") { selected += 1 } }
+    if !valid(preview) || !get(preview,"files").starts_with("[") || selected != count { fail problem("preview") }
+    let facts = evidence(home,start,head,files)
+    facts = change(facts,"baseline",entries)
+    if count == 0 {
+        facts = change(facts,"skipped","true")
+        facts = change(facts,"excluded",std.text.show(number(preview,"excluded_count")))
+        facts = change(facts,"files","0")
+        facts = change(facts,"failed","0")
+        return change(facts,"comments","[]")
+    }
+    let budget: u64 = if delta { 270000 } else { 540000 }
+    for a in ["--effort","low","--max-tools","50","--concurrency","1","--timeout","8","--max-tokens-budget",std.text.show(budget)] { args.push(a.clone()) }
+    let out = std.sys.Process.run_status(run_cmd("ocr",args,540,home)) catch { _ => fail problem("failed") }
+    if out.timed_out { fail problem("timeout") }
+    let result = out.stdout
+    let error = complete(result,out.status == (.Code { code: 0 }),budget)
+    if error != "" {
+        std.sys.Stdio.eprintln("OCR incomplete ${error}")
+        fail problem(error)
+    }
+    let comments = filter_findings(home,start,head,files,list(result,"comments"),delta)?
+    let cov = get(get(result,"manifest"),"coverage")
+    if !delta { facts = overview(home,start,head,files,comments,config,facts) ?? facts.clone() }
+    facts = change(facts,"comments",array(comments))
+    facts = change(facts,"excluded",std.text.show(list(cov,"excluded").len()))
+    facts = change(facts,"failed","0")
+    change(facts,"files",std.text.show(number(get(result,"summary"),"files_reviewed")))
+}

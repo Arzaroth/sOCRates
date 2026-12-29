@@ -1,0 +1,343 @@
+namespace socrates.integration
+
+priv const LEDGER: str = ".ocr-pending/demo-7.history"
+priv const PENDING: str = ".ocr-pending/demo-7"
+
+priv struct History {
+    base: str
+    middle: str
+    head: str
+    pr: str
+    request: str
+    result: str = ""
+}
+
+priv fn git(args: Vec<str>) -> str needs { std.sys.Process } fails { socrates.Problem } {
+    let cmd = socrates.run_cmd("/usr/bin/git",args,30,"")
+    cmd.cwd = "/work/repo"
+    socrates.checked(cmd)?.trim()
+}
+
+priv fn png() -> Vec<u8> {
+    let data: Vec<u8> = [
+        137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,
+        0,0,0,8,0,0,0,8,
+    ]
+    for _ in 0..12 { data.push(0) }
+    data
+}
+
+priv fn repository() -> History needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    for subdir in [".repo","brain",".github/ocr",".github/workflows"] {
+        socrates.dir("repo/${subdir}")?
+    }
+    let _ = git(["init","--quiet"])?
+    let _ = git(["config","user.name","Test"])?
+    let _ = git(["config","user.email","test@example.invalid"])?
+    socrates.save("repo/.repo/scan","echo fixture")?
+    socrates.save("repo/brain/impact.json",r#"{"brain/example.md":["*.py","docs/*"]}"#)?
+    let heads: Vec<str> = []
+    let ops = ["+","-","*"]
+    for i in 0..3 {
+        socrates.save("repo/.github/workflows/test.yml","uses: actions/checkout@${i}\ncache: true\nrun: .repo/scan\n")?
+        socrates.save("repo/maths.py","import lib\n# sum\n    return a ${ops[i]} b\n")?
+        socrates.save("repo/lib.py",std.text.show(i))?
+        let data = png()
+        data.push(i.to_u8())
+        std.sys.Fs.write("repo/test.png",data)?
+        socrates.save("repo/.github/ocr/benchmarks.json","{\"time (ms)\":${100-i}}")?
+        let _ = git(["add","."])?
+        let _ = git(["commit","-qm","test"])?
+        heads.push(git(["rev-parse","HEAD"])?)
+    }
+    let base = heads[0].clone()
+    let head = heads[2].clone()
+    let pr = socrates.obj([
+        r#""state":"open""#, r#""number":7"#, r#""author_association":"OWNER""#,
+        r#""user":{"type":"User","login":"example-owner"}"#,
+        "\"head\":{\"sha\":\"${head}\",\"repo\":{\"full_name\":\"example-owner/demo\"}}",
+        "\"base\":{\"sha\":\"${base}\"}",
+    ])
+    socrates.save("pr",pr)?
+    let request = "{\"repo\":\"demo\",\"head\":\"${head}\",\"base\":\"${base}\"}"
+    History { base, middle: heads[1].clone(), head, pr, request }
+}
+
+priv fn launch(scenario: str, args: Vec<str>, input: str, success: bool) -> str
+    needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    socrates.save("case",scenario)?
+    socrates.save("log","")?
+    let words: Vec<str> = ["--include-pattern=/src/", "/work/cov", "/socrates"]
+    for a in args { words.push(a.clone()) }
+    let cmd = socrates.run_cmd("/coverage",words,60,"")
+    if scenario == "missing" || scenario == "unsafe" || scenario == "invalid-id" {
+        let vars: Vec<str> = ["PATH=/usr/local/bin:/usr/bin:/bin","HOME=/work","SOCRATES_OWNER=example-owner"]
+        if scenario == "unsafe" { vars.push("SOCRATES_REPOSITORIES=../sample") }
+        if scenario == "invalid-id" { vars.push("SOCRATES_REPOSITORIES=demo"); vars.push("SOCRATES_APP_ID=0") }
+        cmd.env = .Some(vars)
+    }
+    let options = std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture,
+        own_group: true, reset_sigpipe: true,
+    }
+    let child = std.sys.spawn_io(cmd,options)?
+    child.write_all(input) catch { err => { std.sys.IoChild.abort(move child); fail err } }
+    let proc = std.sys.IoChild.close(move child)?
+    let want: u8 = if success { 0 } else { 1 }
+    if proc.timed_out || proc.status != (.Code { code: want }) {
+        std.sys.Stdio.eprintln("${scenario} ${std.text.join(args," ")}: ${proc.stderr}")
+        fail socrates.problem("unexpected exit status")
+    }
+    proc.stdout
+}
+
+priv fn events(suffix: str) -> Vec<str> needs { std.sys.Fs } fails { socrates.Problem } {
+    let out: Vec<str> = []
+    for line in socrates.load("log")?.lines() {
+        let row = socrates.rows(line)
+        assert row.len() == 3
+        let url = std.json.decode<str>(row[1]) catch { _ => fail socrates.problem("invalid recorded URL") }
+        if url.ends_with(suffix) { out.push(row[2].clone()) }
+    }
+    out
+}
+
+priv fn job(scenario: str, body: str, status: u64) -> str
+    needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let input = "POST /review HTTP/1.1\r\nContent-Length: ${body.len()}\r\n\r\n${body}"
+    let raw = launch(scenario,["worker"],input,true)?
+    if !raw.starts_with("HTTP/1.1 ${status} ") { fail socrates.problem("worker response for ${scenario}: ${raw}") }
+    let parts = raw.split("\r\n\r\n")
+    assert parts.len() == 2 && socrates.valid(parts[1])
+    parts[1].clone()
+}
+
+priv fn review(h: History) -> str needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let _ = launch("invalid",["worker"],"wrong",false)?
+    let invalid = socrates.change(h.request,"repo","\"outside\"")
+    assert socrates.text(job("invalid",invalid,502)?,"reason") == "failed"
+    let smoke = job("smoke",r#"{"smoke":true}"#,200)?
+    assert socrates.number(smoke,"files") == 1
+    let findings = socrates.list(smoke,"comments")
+    assert findings.len() == 1 && socrates.text(findings[0],"path") == "maths.blood"
+    assert socrates.number(findings[0],"start_line") == 3
+    let only = socrates.change(h.request,"baseline_only","true")
+    assert socrates.yes(job("only",only,200)?,"baseline_only") && events("")?.is_empty()
+    let evidence = job("static",socrates.change(only,"evidence_only","true"),200)?
+    assert socrates.yes(evidence,"evidence_only") && events("")?.is_empty()
+    let edges = socrates.list(evidence,"edges")
+    assert socrates.has(edges,r#"["maths.py","lib.py"]"#)
+    assert socrates.has(edges,r#"[".github/workflows/test.yml","Tool cache"]"#)
+    let rewritten = socrates.change(h.request,"previous",socrates.q("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+    assert socrates.text(job("range",rewritten,200)?,"reason") == "range"
+    assert socrates.yes(job("large",h.request,200)?,"too_large") && events("")?.is_empty()
+    assert socrates.yes(job("empty",h.request,200)?,"skipped")
+    assert socrates.text(job("partial",h.request,502)?,"reason") == "budget"
+    let delta = job("delta",socrates.change(h.request,"previous",socrates.q(h.middle)),200)?
+    assert socrates.list(delta,"comments").len() == 1 && events("")?.is_empty()
+    let result = job("normal",h.request,200)?
+    assert socrates.text(result,"analysis") == "Changes addition"
+    assert !socrates.list(result,"steps").is_empty()
+    let comments = socrates.list(result,"comments")
+    assert comments.len() == 1 && socrates.get(comments[0],"suggestion_code").is_empty()
+    assert socrates.get(socrates.list(result,"contracts")[0],"paths") == r#"["maths.py"]"#
+    let comparison = socrates.get(result,"comparison")
+    assert socrates.get(comparison,"measurements") == r#"[["time (ms)",100,98]]"#
+    assert !socrates.list(comparison,"screens").is_empty()
+    let before = socrates.change(comparison,"prior_edges",r#"[["lib.py","other.py"]]"#)
+    let after = socrates.change(result,"edges",r#"[["maths.py","lib.py"]]"#)
+    socrates.change(after,"comparison",before)
+}
+
+priv fn reset(state: str) needs { std.sys.Fs } fails { socrates.Problem } {
+    socrates.remove(LEDGER)?
+    socrates.remove(PENDING)?
+    if state != "" { socrates.save(LEDGER,state)? }
+}
+
+priv fn scan(scenario: str, pr: str, success: bool) -> Vec<str>
+    needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    socrates.save("pr",pr)?
+    let _ = launch(scenario,["scan"],"",success)?
+    events("/review")?
+}
+
+priv fn initial(requests: Vec<str>, h: History) -> bool {
+    if requests.len() != 1 { return false }
+    let request = requests[0].clone()
+    socrates.keys(request).len() == 3 && socrates.text(request,"repo") == "demo" &&
+        socrates.text(request,"base") == h.base && socrates.text(request,"head") == h.head
+}
+
+priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let _ = launch("smoke",["smoke"],"",true)?
+    assert initial(scan("normal",h.pr,true)?,h)
+    assert socrates.list(socrates.load(LEDGER)?,"attempted") == [socrates.q(h.head)]
+    assert !std.sys.Fs.exists(PENDING)?
+    assert !events("/reviews")?.is_empty() && !events("/comments")?.is_empty()
+    let doc = socrates.text(events("/artifacts/ocr-review")?[0],"body")
+    assert doc.contains("stroke-dasharray") && doc.contains("Check documentation")
+    assert !doc.contains("<script>") && !doc.contains("rmd-scoped-") && doc.contains("Changes addition")
+    assert scan("normal",h.pr,true)?.is_empty()
+    for scenario in ["stale","uncached"] {
+        reset("")?
+        let _ = scan(scenario,h.pr,false)?
+        assert std.sys.Fs.exists(PENDING)? && events("/comments")?.is_empty()
+        assert scan("normal",h.pr,true)?.is_empty() && !std.sys.Fs.exists(PENDING)?
+    }
+    for scenario in ["fallback","forbidden","empty","silent","range"] {
+        reset("")?
+        let _ = scan(scenario,h.pr,true)?
+        let body = socrates.text(events("/comments")?[0],"body")
+        if scenario == "fallback" { assert body.contains("Wrong sign") }
+        if scenario == "silent" { assert body.contains("No findings reported") }
+        if scenario == "range" { assert socrates.text(socrates.load(LEDGER)?,"baseline_head") == h.head }
+    }
+}
+
+priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    reset("")?
+    assert initial(scan("retry",h.pr,false)?,h)
+    assert socrates.text(socrates.load(LEDGER)?,"worker_502") == h.head
+    assert initial(scan("failed",h.pr,false)?,h)
+    let twice = [socrates.q(h.head),socrates.q(h.head)]
+    assert socrates.list(socrates.load(LEDGER)?,"attempted") == twice
+    assert socrates.yes(scan("normal",h.pr,true)?[0],"baseline_only")
+    assert scan("normal",h.pr,true)?.is_empty()
+    reset("{\"attempted\":[\"${h.head}\",\"${h.head}\"],\"skipped\":\"${h.head}\"}")?
+    assert scan("resume",h.pr,true)?.is_empty()
+    let resumed = socrates.load(LEDGER)?
+    assert socrates.text(resumed,"baseline_head") == h.head && socrates.get(resumed,"skipped") == ""
+    reset("")?
+    let _ = scan("notice",h.pr,false)?
+    assert socrates.yes(socrates.get(socrates.load(LEDGER)?,"notice"),"retry")
+    assert initial(scan("normal",h.pr,true)?,h)
+    let old = socrates.load(LEDGER)?
+    let prior = socrates.change(socrates.list(old,"history")[0],"head",socrates.q(h.middle))
+    let state = socrates.change(old,"attempted","[\"${h.middle}\"]")
+    reset(socrates.change(state,"history",socrates.array([prior])))?
+    assert socrates.text(scan("patch",h.pr,true)?[0],"previous") == h.middle
+    assert !events("/comments/126")?.is_empty() && events("/reviews")?.is_empty()
+    reset("")?
+    socrates.save(PENDING,"{\"head\":\"${h.head}\",\"base\":\"${h.base}\",\"attempts\":2,\"result\":${h.result}}")?
+    assert scan("normal",h.pr,true)?.is_empty()
+    assert socrates.list(socrates.load(LEDGER)?,"attempted") == twice
+}
+
+priv fn permissions(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    reset("")?
+    let _ = scan("large",h.pr,true)?
+    assert socrates.get(socrates.load(LEDGER)?,"attempted") == "[]"
+    assert scan("large",h.pr,true)?.is_empty()
+    let skip = socrates.change(h.pr,"body","\"/socrates skip\"")
+    assert socrates.yes(scan("skip",skip,true)?[0],"baseline_only")
+    assert scan("skip",skip,true)?.is_empty()
+    assert initial(scan("override",skip,true)?,h)
+    reset("")?
+    assert socrates.yes(scan("old",h.pr,true)?[0],"baseline_only")
+    assert socrates.yes(socrates.load(LEDGER)?,"blocked")
+    reset("")?
+    let draft = socrates.change(h.pr,"draft","true")
+    assert scan("draft",draft,true)?.is_empty()
+    assert initial(scan("manual",draft,true)?,h)
+    let args: Vec<str> = ["draft-evidence","demo","7",h.head.clone()]
+    socrates.save("pr",h.pr)?
+    let _ = launch("bad",args,"",false)?
+    socrates.save("pr",draft)?
+    let _ = launch("draft",args,"",true)?
+    assert !events("/artifacts/ocr-evidence")?.is_empty()
+}
+
+priv fn comparison(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let image = socrates.q(std.enc.base64_str(png(),.Standard))
+    let doc = socrates.obj([
+        "\"base\":\"${h.base}\"", "\"head\":\"${h.head}\"", "\"version\":1", "\"samples\":11",
+        "\"metrics\":[[1,2,3],[2,3,4]]", "\"workload\":\"startup\"", "\"scene\":\"scene\"",
+        "\"changed\":1", "\"pixels\":64", "\"images\":[${image},${image},${image}]",
+    ])
+    socrates.save("comparison.json",doc)?
+    let _ = socrates.exec("/usr/bin/zip",["-q","archive.zip","comparison.json"])?
+    let _ = scan("compare",h.pr,true)?
+    assert !events("/artifacts/ci-comparison")?.is_empty()
+}
+
+priv fn routing() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let store = ".local/share/remuda/credentials"
+    for login in ["codex/primary","claude/secondary"] {
+        socrates.dir("${store}/${login.split("/")[0]}")?
+        let path = "${store}/${login}"
+        socrates.save("${path}.json","{}")?
+        let hash = socrates.digest("${path}.json")?
+        socrates.save("${path}.meta.json","{\"accountId\":\"${login}\",\"credsDigest\":\"${hash}\"}")?
+    }
+    let _ = launch("setup",["configure","--from-stdin"],"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",false)?
+    let _ = launch("setup",["configure"],"",true)?
+    let path = "${store}/.routing/rules.json"
+    let original = socrates.get(socrates.load(path)?,"routing")
+    let _ = launch("setup",["configure"],"",false)?
+    let _ = launch("setup",["fallback","on"],"",true)?
+    let enabled = socrates.get(socrates.load(path)?,"routing")
+    let models = socrates.list(socrates.list(enabled,"aliases")[0],"models")
+    assert models == [socrates.q("codex/example-primary"),socrates.q("claude/example-secondary")]
+    let _ = launch("setup",["fallback","off"],"",true)?
+    let restored = socrates.get(socrates.load(path)?,"routing")
+    for key in socrates.keys(original) { assert socrates.get(original,key) == socrates.get(restored,key) }
+    assert socrates.keys(original).len() == socrates.keys(restored).len()
+    socrates.save(path,"{\"routing\":${original},\"version\":\"stale\"}")?
+    let _ = launch("setup",["fallback","on"],"",false)?
+}
+
+@derive(std.Json)
+priv struct Coverage {
+    covered_lines: u64
+    total_lines: u64
+}
+
+priv fn passed(stats: Coverage) -> bool {
+    let total = stats.total_lines
+    let hit = stats.covered_lines
+    total > 0 && hit <= total && total - hit <= total / 50
+}
+
+test "coverage floor uses exact counts" {
+    let doc = r#"{"covered_lines":98,"total_lines":100,"files":[],"percent_covered":"98.00"}"#
+    assert passed(std.json.decode<Coverage>(doc)?)
+    assert !passed(Coverage { covered_lines: 9799, total_lines: 10000 })
+    assert !passed(Coverage { covered_lines: 0, total_lines: 0 })
+    assert !passed(Coverage { covered_lines: 2, total_lines: 1 })
+}
+
+pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
+    std.sys.Stdio.write_out("Worker scope, budgets and evidence\n")?
+    for scenario in ["missing","unsafe","invalid-id"] {
+        let _ = launch(scenario,["scan"],"",false)?
+        assert events("")?.is_empty()
+    }
+    let h = repository()?
+    h.result = review(h)?
+    socrates.save("result",h.result)?
+    std.sys.Stdio.write_out("Publication, attempts and command permissions\n")?
+    publication(h)?
+    attempts(h)?
+    permissions(h)?
+    std.sys.Stdio.write_out("CI artifacts and credential routing\n")?
+    comparison(h)?
+    routing()?
+    let doc = std.sys.Fs.read_text("cov/socrates/coverage.json")?
+    let stats = std.json.decode<Coverage>(doc)?
+    let hit = stats.covered_lines
+    let total = stats.total_lines
+    if total > 0 {
+        let percent = ""
+        std.text.push_f64(mut percent,hit.to_f64()*100.0/total.to_f64(),2)
+        std.sys.Stdio.write_out("${hit}/${total} application lines covered (${percent}%, 98% required)\n")?
+    }
+    for file in socrates.list(doc,"files") {
+        let covered = socrates.text(file,"covered_lines")
+        let lines = socrates.text(file,"total_lines")
+        if covered != lines {
+            std.sys.Stdio.write_out("${socrates.text(file,"file")}: ${covered}/${lines}\n")?
+        }
+    }
+    if !passed(stats) { fail socrates.problem("coverage below 98%") }
+}

@@ -1,0 +1,86 @@
+namespace socrates
+
+fn artifact_url(url: str) -> bool {
+    if !url.starts_with("https://") || url.contains("\\") || url.contains("\n") || url.contains("\r") || url.contains("\"") { return false }
+    let host = url.split("/")[2].clone()
+    for c in host.chars() {
+        if !(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 46) { return false }
+    }
+    host.ends_with(".blob.core.windows.net") || host.ends_with(".actions.githubusercontent.com") || host.ends_with(".githubusercontent.com")
+}
+fn download(home: str, p: Pull, item: str) -> str needs { std.sys.Host } fails { Problem } {
+    let path = "${home}/comparison.zip"
+    let auth = "${home}/headers"
+    save(auth,"Authorization: Bearer ${token(home)?}\n")?
+    let url = "https://api.github.com/${p.root}/actions/artifacts/${number(item,"id")}/zip"
+    let location = exec("curl",["-q","-fsS","-H","@${auth}","--max-filesize","850000","-o",path.clone(),"-w","%{redirect_url}",url])?
+    if location != "" {
+        if !artifact_url(location) { fail problem("storage") }
+        save("${home}/location","url = \"${location}\"\n")?
+        let _ = exec("curl",["-q","-fsS","--max-filesize","850000","-o",path.clone(),"-K","${home}/location"])?
+    }
+    if "sha256:${digest(path)?}" != text(item,"digest") { fail problem("integrity") }
+    if exec("unzip",["-Z1",path.clone()])? != "comparison.json\n" { fail problem("archive") }
+    let info = exec("unzip",["-lv",path.clone()])?.lines()
+    if info.len() < 4 { fail problem("zip") }
+    let fields: Vec<str> = []
+    for value in info[3].split(" ") { if value != "" { fields.push(value.clone()) } }
+    if fields.len() < 2 || !has(["Stored","Defl:N","Defl:F","Defl:X","Defl:S"],fields[1]) || (std.num.parse_u64(fields[0]) ?? 850001) > 850000 { fail problem("compression") }
+    let cmd = run_cmd("unzip",["-p",path.clone(),"comparison.json"],30,"")
+    let data = std.sys.run_bytes(cmd,850001) catch { _ => fail problem("unzip") }
+    if data.truncated || data.stdout.len() > 850000 || data.status != (.Code { code: 0 }) { fail problem("size") }
+    data.stdout.to_str() catch { _ => fail problem("data") }
+}
+fn comparison_page(p: Pull, doc: str, run_id: u64) -> str fails { Problem } {
+    if !valid(doc) || number(doc,"version") != 1 || text(doc,"base") != p.base || text(doc,"head") != p.head || number(doc,"samples") != 11 { fail problem("stale comparison") }
+    let values = list(doc,"metrics")
+    if values.len() != 2 { fail problem("metrics") }
+    let a = rows(values[0])
+    let b = rows(values[1])
+    if a.len() != 3 || b.len() != 3 { fail problem("metrics") }
+    let metrics: Vec<str> = []
+    let labels = ["Median (ms)","p95 (ms)","Peak RSS (MiB)"]
+    for i in 0..3 {
+        for v in [a[i].clone(),b[i].clone()] {
+            let n = std.json.decode<f64>(v) ?? -1.0
+            if n < 0.0 || n >= 1e9 { fail problem("measurement") }
+        }
+        metrics.push(array([q(labels[i]),a[i].clone(),b[i].clone()]))
+    }
+    let out = page("CI comparison")
+    out.push("<header>PR evidence · Actions run ${run_id}</header><h1>CI comparison</h1><code>${clip(p.base,12)} → ${clip(p.head,12)}</code>")
+    out.push("<p>Advisory measurements supplied by PR code. One warm-up, then 11 alternating runs per revision. No AI review.</p>")
+    out.push("<h2>${html(field(doc,"workload",165)?)}</h2>${table(metrics)}")
+    if get(doc,"images") != "" {
+        let images = list(doc,"images")
+        let pixels = number(doc,"pixels")
+        let changed = std.json.decode<u64>(get(doc,"changed")) ?? 4000001
+        if images.len() != 3 || pixels == 0 || pixels > 4000000 || changed > pixels { fail problem("viewport") }
+        out.push("<h2>${html(field(doc,"scene",165)?)}</h2><p>${changed} of ${pixels} pixels changed</p>")
+        for img in images { out.push(image(img,true)?) }
+    }
+    out.push("</body></html>")
+    out
+}
+fn trusted(p: Pull, item: str) -> bool needs { std.sys.Env } {
+    current(p,item) && automatic(change(item,"draft","false")) && text(get(get(item,"head"),"repo"),"full_name") == "${owner()}/${p.repo}"
+}
+fn compare(home: str, directory: str, p: Pull, item: str) needs { std.sys.Host } fails { Problem } {
+    if !trusted(p,item) { return }
+    let name = "pr-evidence-${p.id}-${p.head}-${p.base}"
+    let path = "${directory}/${p.repo}-${p.id}.comparison"
+    if (load(path) ?? "") == name { return }
+    let found = read_api(home,"${p.root}/actions/artifacts?name=${name}&per_page=5")?
+    for entry in list(found,"artifacts") {
+        if text(entry,"name") != name || yes(entry,"expired") || number(entry,"size_in_bytes") > 850000 { continue }
+        let id = number(get(entry,"workflow_run"),"id")
+        let record = read_api(home,"${p.root}/actions/runs/${id}")?
+        if text(record,"event") != "pull_request" || text(record,"path") != ".github/workflows/evidence.yml" || text(record,"conclusion") != "success" || text(record,"head_sha") != p.head || text(get(record,"head_repository"),"full_name") != "${owner()}/${p.repo}" { continue }
+        let report = comparison_page(p,download(home,p,entry)?,id)?
+        if !trusted(p,read_api(home,p.path)?) { return }
+        let data = obj([kv("body",report),kv("type","embedded_html"),kv("commit_oid",p.head)])
+        let _ = api(home,"${p.path}/artifacts/ci-comparison","PUT",data)?
+        save(path,name)?
+        return
+    }
+}

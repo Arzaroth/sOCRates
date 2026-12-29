@@ -1,0 +1,128 @@
+namespace socrates
+
+struct Pull {
+    repo: str,
+    id: u64,
+    head: str,
+    base: str,
+    root: str,
+    path: str,
+    prefix: str,
+    marker: str,
+    draft: bool,
+}
+fn pull(repo: str, item: str, draft: bool) -> Pull needs { std.sys.Env } fails { Problem } {
+    let head = text(get(item,"head"),"sha")
+    let base = text(get(item,"base"),"sha")
+    let id = number(item,"number")
+    if !has(repos(),repo) || !sha(head) || !sha(base) || id == 0 { fail problem("invalid pull") }
+    let root = "repos/${owner()}/${repo}"
+    let prefix = "<!-- ocr-v1 ${repo} ${id} "
+    Pull { repo: repo.clone(),id,head: head.clone(),base,root: root.clone(),path: "${root}/pulls/${id}",prefix: prefix.clone(),marker: "${prefix}${head} -->",draft }
+}
+fn digest(path: str) -> str needs { std.sys.Process } fails { Problem } {
+    let line = exec("sha256sum",["--",path.clone()])?
+    clip(line,64)
+}
+fn token(home: str) -> str needs { std.sys.Host } fails { Problem } {
+    let path = "${home}/token"
+    let now = std.sys.Clock.wall().ns / 1000000000
+    let cached = load(path) ?? "{}"
+    if (std.json.decode<i64>(get(cached,"expiry")) ?? 0) > now { return text(cached,"token") }
+    let claims = obj([pair("iat",std.text.show(now-60)),pair("exp",std.text.show(now+480)),num("iss",setting_id("APP_ID"))])
+    let body = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.${std.enc.base64_str(claims,.UrlNoPad)}"
+    save("${home}/claims",body)?
+    let cmd = run_cmd("openssl",["dgst","-sha256","-sign","/run/secrets/ocr-app","${home}/claims"],10,"")
+    let sig = std.sys.run_bytes(cmd,8192) catch { _ => fail problem("signing") }
+    if sig.status != (.Code { code: 0 }) || sig.truncated || sig.stdout.is_empty() { fail problem("signing") }
+    let jwt = "${body}.${std.enc.base64_str(sig.stdout,.UrlNoPad)}"
+    let permissions = obj([kv("actions","read"),kv("pull_requests","write"),kv("statuses","write")])
+    let request = obj([pair("repositories",std.json.encode(repos())),pair("permissions",permissions)])
+    let result = http(home,"https://api.github.com/app/installations/${setting_id("INSTALLATION_ID")}/access_tokens",jwt,"POST",request,30)?
+    let value = text(result,"token")
+    if value == "" { fail problem("authentication") }
+    save(path,obj([kv("token",value),pair("expiry",std.text.show(now+3000))]))?
+    value
+}
+fn api(home: str, path: str, method: str, body: str) -> str needs { std.sys.Host } fails { Problem } {
+    http(home,"https://api.github.com/${path}",token(home)?,method,body,30)?
+}
+fn read_api(home: str, path: str) -> str needs { std.sys.Host } fails { Problem } {
+    api(home,path,"GET","")?
+}
+fn pages(home: str, path: str) -> Vec<str> needs { std.sys.Host } fails { Problem } {
+    let items: Vec<str> = []
+    let page: u64 = 1
+    loop {
+        let response = read_api(home,"${path}?per_page=100&page=${page}")?
+        if !response.trim().starts_with("[") { fail problem("pagination") }
+        let batch = rows(response)
+        for item in batch { items.push(item.clone()) }
+        if batch.len() < 100 { return items }
+        page += 1
+    }
+}
+fn marked(comments: Vec<str>, prefix: str) -> bool needs { std.sys.Env } {
+    for c in comments { if publisher(get(c,"user"),owner(),setting_id("BOT_ID")) && text(c,"body").starts_with(prefix) { return true } }
+    false
+}
+fn owner_draft(p: Pull, item: str) -> bool needs { std.sys.Env } {
+    yes(item,"draft") && text(get(item,"user"),"login") == owner() && text(get(get(item,"head"),"repo"),"full_name") == "${owner()}/${p.repo}"
+}
+fn current(p: Pull, item: str) -> bool {
+    text(item,"state") == "open" && text(get(item,"head"),"sha") == p.head && text(get(item,"base"),"sha") == p.base
+}
+struct Access { comments: Vec<str>, skip: bool }
+fn eligible(home: str, p: Pull, item: str) -> Option<Access> needs { std.sys.Host } fails { Problem } {
+    if !current(p,item) { return .None }
+    if p.draft {
+        if owner_draft(p,item) { return .Some(Access { comments: [],skip: true }) }
+        return .None
+    }
+    let comments = pages(home,"${p.root}/issues/${p.id}/comments")?
+    if marked(comments,p.marker) { return .None }
+    let auto = automatic(item)
+    let skip = skipped(item,mentions())
+    if !auto || skip {
+        for c in comments {
+            let login = approved_login(c,p.head,mentions())
+            if login == "" { continue }
+            if login == owner() || has(["admin","maintain","write"],text(read_api(home,"${p.root}/collaborators/${login}/permission")?,"permission")) {
+                return .Some(Access { comments: comments.clone(),skip: false })
+            }
+        }
+        if !auto { return .None }
+    }
+    .Some(Access { comments,skip })
+}
+fn latest(home: str, p: Pull, skip: bool) -> Vec<str> needs { std.sys.Host } fails { Problem } {
+    let .Some(access) = eligible(home,p,read_api(home,p.path)?)? else { fail problem("stale") }
+    if access.skip != skip { fail problem("stale") }
+    access.comments
+}
+fn status(home: str, p: Pull, state: str, description: str, link: str, baseline_check: bool) needs { std.sys.Host } fails { Problem } {
+    let context = if baseline_check { "OCR / baseline" } else { "OCR / review" }
+    let body = obj([kv("context",context),kv("state",state),kv("description",clip(description,140))])
+    if link != "" { body = change(body,"target_url",q(link)) }
+    let _ = api(home,"${p.root}/statuses/${p.head}","POST",body) catch {
+        Problem { message } => { if !has(["http 403","http 404"],message) { fail problem(message) }; "" }
+    }
+}
+fn publish_baseline(home: str, p: Pull, result: str) needs { std.sys.Host } fails { Problem } {
+    let entries = get(result,"baseline")
+    let expected = pins()
+    let changed: Vec<str> = []
+    for path in keys(expected) { if text(expected,path) != text(entries,path) { changed.push(path.clone()) } }
+    if changed.is_empty() { status(home,p,"success","Managed files and manifest match the approved baseline","",true)? }
+    else { status(home,p,"failure",join(["Review baseline changes: ",std.text.join(changed,", ")]),"",true)? }
+}
+fn upsert(home: str, p: Pull, comments: Vec<str>, body: str, notice: bool, create: bool) needs { std.sys.Host } fails { Problem } {
+    let prefix = if notice { "<!-- ocr-notice-v1 ${p.repo} ${p.id} -->" } else { p.prefix.clone() }
+    let full = if notice { "${prefix}\n\n${body}" } else { body.clone() }
+    let old = ""
+    for c in comments { if bot(get(c,"user"),setting_id("BOT_ID")) && text(c,"body").starts_with(prefix) { old = c.clone() } }
+    let data = obj([kv("body",full)])
+    if old != "" {
+        if text(old,"body") != full { let _ = api(home,"${p.root}/issues/comments/${number(old,"id")}","PATCH",data)? }
+    } else if create { let _ = api(home,"${p.root}/issues/${p.id}/comments","POST",data)? }
+}

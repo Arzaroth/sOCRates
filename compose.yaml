@@ -10,52 +10,54 @@ x-isolated: &isolated
 
 services:
   runner:
+    profiles: [dispatch]
     <<: *isolated
-    image: ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+    build: .
+    user: runner
+    working_dir: /home/runner
     entrypoint: ["/home/runner/run.sh"]
     volumes:
-      - ./policy.py:/opt/ocr/policy.py:ro
+      - ./bin/socrates:/opt/ocr/socrates:ro
+      - ./deploy/service:/opt/ocr/service:ro
       - runner:/home/runner
       - ./dispatch:/dispatch:ro
-      - ./scanner.py:/opt/ocr/scanner.py:ro
-      - ./app_auth.py:/opt/ocr/app_auth.py:ro
-      - ./comparison.py:/opt/ocr/comparison.py:ro
-      - ./controller.py:/opt/ocr/controller.py:ro
-      - ./report.py:/opt/ocr/report.py:ro
-      - ./publish.py:/opt/ocr/publish.py:ro
     networks: [control, github]
   publisher:
     <<: *isolated
-    image: ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+    build: .
     user: "1000:1000"
     read_only: true
+    tmpfs:
+      - /tmp:size=128m,nosuid,nodev,noexec,mode=1777
     working_dir: /state
     environment:
       HOME: /state
-    entrypoint: ["python3", "-Bu", "/opt/ocr/scanner.py", "serve"]
+      SOCRATES_OWNER: ${SOCRATES_OWNER:-}
+      SOCRATES_REPOSITORIES: ${SOCRATES_REPOSITORIES:-}
+      SOCRATES_APP_ID: ${SOCRATES_APP_ID:-}
+      SOCRATES_INSTALLATION_ID: ${SOCRATES_INSTALLATION_ID:-}
+      SOCRATES_BOT_ID: ${SOCRATES_BOT_ID:-}
+      SOCRATES_MENTIONS: ${SOCRATES_MENTIONS:-}
+    entrypoint: ["/opt/ocr/service", "publisher"]
     volumes:
+      - ./bin/socrates:/opt/ocr/socrates:ro
+      - ./deploy/service:/opt/ocr/service:ro
       - ./publisher/app.pem:/run/secrets/ocr-app:ro
       - ./state:/state
       - ./dispatch:/dispatch
-      - ./policy.py:/opt/ocr/policy.py:ro
-      - ./app_auth.py:/opt/ocr/app_auth.py:ro
-      - ./comparison.py:/opt/ocr/comparison.py:ro
-      - ./controller.py:/opt/ocr/controller.py:ro
-      - ./report.py:/opt/ocr/report.py:ro
-      - ./publish.py:/opt/ocr/publish.py:ro
-      - ./scanner.py:/opt/ocr/scanner.py:ro
     networks: [control, outbound]
   worker:
+    environment:
+      SOCRATES_OWNER: ${SOCRATES_OWNER:-}
+      SOCRATES_REPOSITORIES: ${SOCRATES_REPOSITORIES:-}
     <<: *isolated
     build: .
     read_only: true
     tmpfs:
       - /tmp:size=1536m,nosuid,nodev,noexec,mode=1777
     volumes:
-      - ./policy.py:/opt/ocr/policy.py:ro
-      - ./overview.py:/opt/ocr/overview.py:ro
-      - ./evidence.py:/opt/ocr/evidence.py:ro
-      - ./worker.py:/opt/ocr/worker.py:ro
+      - ./bin/socrates:/opt/ocr/socrates:ro
+      - ./deploy/service:/opt/ocr/service:ro
       - ./bin/ocr:/usr/local/bin/ocr:ro
       - ./private:/run/ocr:ro
     networks: [control, public]
