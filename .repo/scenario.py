@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-PATHS = ("src/", "package.blood", "package.lock")
+PATHS = ("src/", "testkit/measure.blood", "package.blood", "package.lock")
 NODE = False
 WORKLOAD = "Process startup and 1,000 added-line checks on a fixed patch"
 SCENE = None
@@ -35,14 +35,9 @@ def prepare(root):
     if (root / "publish.py").exists():
         return [sys.executable, "-B", "-c",
                 "import publish, sys\nfor _ in range(1000):\n assert 10 in publish.added_lines(sys.argv[1])", PATCH]
-    (root / "src" / "measure.blood").write_text(
-        """namespace socrates.measure
-pub fn main() needs { std.sys.Env } {
-    let patch = std.os.args()[0].clone()
-    for _ in 0..1000 { assert socrates.added_line(patch,10) }
-}
-"""
-    )
+    workload = Path(__file__).resolve().parents[1] / "testkit" / "measure.blood"
+    (root / "testkit").mkdir(exist_ok=True)
+    shutil.copyfile(workload, root / "testkit" / workload.name)
     exe = root / "measure"
     subprocess.run(["blood","build","socrates.measure.main","-o",str(exe)],
                    cwd=root,check=True,env={**os.environ,"BLOOD_CPU":"x86-64"})
