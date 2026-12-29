@@ -79,10 +79,12 @@ It verifies managed files only. It does not execute scans or configure branch
 protection on the GitHub mirror or Forgejo origin. Review other policy inputs
 and workflow changes directly.
 
-The current pins come from Arzaroth/skills commit
-`2e207b3fe190bd189bc368709a949a64b9ffa513`. Review the template diff and tests in that
+Repositories without an override retain the pins from Arzaroth/skills commit
+`2e207b3fe190bd189bc368709a949a64b9ffa513`. The `standard` and `grouped` profiles use
+`e81d8744efffed95d2347619ccab25a4abc94963`. Review the template diff and tests in that
 repository first. From a clean checkout of the approved commit generate a
 fresh copy with `python3 -B skills/new-repo/scripts/baseline.py <empty-directory> --apply`.
+For `grouped`, provide the project test action at `.github/actions/pr-test/action.yml` and add `--group-pr-checks`.
 For every path in the generated manifest and the manifest itself, record the
 Git blob ID from `git hash-object --no-filters <file>` and the executable mode.
 Compare the pins with `git ls-tree HEAD -- <paths>` on every target branch.
@@ -96,6 +98,7 @@ Copy [deployment.env.example](deployment.env.example) to a private file outside 
 | Settings | Use |
 | --- | --- |
 | `SOCRATES_OWNER`, `SOCRATES_REPOSITORIES` | Owner login and comma-separated repository names without spaces. Install the App on each selected repository. Use a separate state directory per owner. |
+| `SOCRATES_BASELINES` | Optional publisher-only list such as `demo=grouped,sample=standard`. Use the exact configured repository names. Duplicate, unknown or out-of-scope entries stop the scan. |
 | `SOCRATES_APP_ID`, `SOCRATES_INSTALLATION_ID`, `SOCRATES_BOT_ID` | Positive numeric IDs for the App, its installation and its bot user. |
 | `SOCRATES_MENTIONS` | Optional comma-separated command handles without the @ prefix. |
 | `SOCRATES_CODEX_LOGIN`, `SOCRATES_CODEX_MODEL` | Primary Remuda profile name and model ID without a provider prefix. |

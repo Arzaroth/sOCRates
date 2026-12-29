@@ -110,7 +110,7 @@ fn status(home: str, p: Pull, state: str, description: str, link: str, baseline_
 }
 fn publish_baseline(home: str, p: Pull, result: str) -> str needs { std.sys.Host } fails { Problem } {
     let entries = get(result,"baseline")
-    let expected = pins()
+    let expected = repository_pins(p.repo,repos(),setting("BASELINES"))?
     let changed: Vec<str> = []
     for path in keys(expected) { if text(expected,path) != text(entries,path) { changed.push(path.clone()) } }
     if changed.is_empty() { status(home,p,"success","Managed files and manifest match the approved baseline","",true)? }

@@ -1,5 +1,27 @@
 namespace socrates
 
+fn repository_pins(repo: str, scope: Vec<str>, settings: str) -> str fails { Problem } {
+    let expected = pins()
+    if settings.is_empty() { return expected }
+    let seen: Vec<str> = []
+    for entry in settings.split(",") {
+        let fields = entry.split("=")
+        if fields.len() != 2 || !has(scope,fields[0]) || has(seen,fields[0]) || !has(["standard","grouped"],fields[1]) {
+            fail problem("Invalid SOCRATES_BASELINES")
+        }
+        seen.push(fields[0].clone())
+        if fields[0] != repo { continue }
+        let grouped = fields[1] == "grouped"
+        let checks = if grouped { "945e3db5441d423e4ed637fd2af1d481961907c5" } else { "014bfe19a7d30b5b41dd9b794f630b3b2e0182af" }
+        let evidence = if grouped { "23adfbde7723c4f1adae27a39b65d2e587fb4fbf" } else { "fa8b19eea5e7c330e7edaaee2a466e386a19f860" }
+        let manifest = if grouped { "1b317c1cf35b7779a90dc6f69f999d3ce317bfb0" } else { "0b536057896de26e12b3c0d5bba72a2cda2c3db0" }
+        expected = change(expected,".github/workflows/baseline.yml",q("100644 blob ${checks}"))
+        expected = change(expected,".github/workflows/evidence.yml",q("100644 blob ${evidence}"))
+        expected = change(expected,".repo/baseline.json",q("100644 blob ${manifest}"))
+    }
+    expected
+}
+
 fn pins() -> str {
     obj([
         kv(".claude/skills/brain/SKILL.md","100644 blob c862e39059ffa680141af4c29d1e539ec5afe040"),

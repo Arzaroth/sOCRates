@@ -14,6 +14,8 @@ An [optional Compose overlay](../../compose.dashboard.yaml) adds a dedicated loo
 
 The [hosted test job](../../.github/workflows/test.yml) probes Bubblewrap as the runner user. If Ubuntu restricts user namespaces and the probe fails, the job grants namespace creation to `/usr/bin/bwrap` through an AppArmor profile on the disposable runner. The probe must then pass. The tests still use a separate network namespace and run as the runner user.
 
+Only the publisher reads `SOCRATES_BASELINES`. It validates the repository names and profiles before requesting an installation token.
+
 ## Sources
 
 [Compose](../../compose.yaml), [launcher](../../deploy/service), [worker](../../src/worker.blood), [GitHub](../../src/github.blood), [routing](../../src/routing.blood), [test sandbox](../../tests/run).
