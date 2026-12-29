@@ -10,6 +10,7 @@ x-isolated: &isolated
 
 services:
   runner:
+    profiles: [dispatch]
     <<: *isolated
     build: .
     user: runner
@@ -31,6 +32,12 @@ services:
     working_dir: /state
     environment:
       HOME: /state
+      SOCRATES_OWNER: ${SOCRATES_OWNER:-}
+      SOCRATES_REPOSITORIES: ${SOCRATES_REPOSITORIES:-}
+      SOCRATES_APP_ID: ${SOCRATES_APP_ID:-}
+      SOCRATES_INSTALLATION_ID: ${SOCRATES_INSTALLATION_ID:-}
+      SOCRATES_BOT_ID: ${SOCRATES_BOT_ID:-}
+      SOCRATES_MENTIONS: ${SOCRATES_MENTIONS:-}
     entrypoint: ["/opt/ocr/service", "publisher"]
     volumes:
       - ./bin/socrates:/opt/ocr/socrates:ro
@@ -40,6 +47,9 @@ services:
       - ./dispatch:/dispatch
     networks: [control, outbound]
   worker:
+    environment:
+      SOCRATES_OWNER: ${SOCRATES_OWNER:-}
+      SOCRATES_REPOSITORIES: ${SOCRATES_REPOSITORIES:-}
     <<: *isolated
     build: .
     read_only: true

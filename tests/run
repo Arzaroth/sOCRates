@@ -18,4 +18,9 @@ bwrap --unshare-net --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
     --ro-bind "$(command -v kcov)" /coverage --ro-bind "$PWD/src" "$PWD/src" \
     --bind "$work" /work --ro-bind "$3" /integration --chdir /work \
     --clearenv --setenv HOME /work --setenv PATH /usr/local/bin:/usr/bin:/bin \
+    --setenv SOCRATES_OWNER example-owner --setenv SOCRATES_REPOSITORIES demo,sample \
+    --setenv SOCRATES_APP_ID 10001 --setenv SOCRATES_INSTALLATION_ID 10002 --setenv SOCRATES_BOT_ID 10003 \
+    --setenv SOCRATES_MENTIONS example-reviewer,example-legacy \
+    --setenv SOCRATES_CODEX_LOGIN primary --setenv SOCRATES_CODEX_MODEL example-primary \
+    --setenv SOCRATES_CLAUDE_LOGIN secondary --setenv SOCRATES_CLAUDE_MODEL example-secondary \
     --setenv LANG C.UTF-8 /integration

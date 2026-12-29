@@ -141,7 +141,7 @@ fn process(home: str, directory: str, p: Pull, item: str) needs { std.sys.Host }
 }
 fn draft_evidence(home: str, repo: str, id: u64, head: str) needs { std.sys.Host } fails { Problem } {
     if !has(repos(),repo) || id == 0 || !sha(head) { fail problem("draft") }
-    let item = read_api(home,"repos/example-owner/${repo}/pulls/${id}")?
+    let item = read_api(home,"repos/${owner()}/${repo}/pulls/${id}")?
     let p = pull(repo,item,true)?
     if p.head != head || !current(p,item) || !owner_draft(p,item) { fail problem("draft") }
     let result = worker_request(home,change(change(job(p),"baseline_only","true"),"evidence_only","true"))?
@@ -157,7 +157,7 @@ fn scan(home: str) needs { std.sys.Host } fails { Problem } {
     dir(directory)?
     let failed = false
     for repo in repos() {
-        let items = pages(home,"repos/example-owner/${repo}/pulls") catch { Problem { message } => { std.sys.Stdio.eprintln("${repo} ${message}"); failed = true; continue } }
+        let items = pages(home,"repos/${owner()}/${repo}/pulls") catch { Problem { message } => { std.sys.Stdio.eprintln("${repo} ${message}"); failed = true; continue } }
         for item in items {
             let p = pull(repo,item,false)?
             compare(home,directory,p,item) catch { Problem { message } => std.sys.Stdio.eprintln("Comparison unavailable ${message}") }

@@ -1,0 +1,39 @@
+namespace socrates
+
+fn setting(key: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var("SOCRATES_${key}").unwrap_or("")
+}
+fn owner() -> str needs { std.sys.Env } { setting("OWNER") }
+fn repos() -> Vec<str> needs { std.sys.Env } { setting("REPOSITORIES").split(",") }
+fn setting_id(key: str) -> u64 needs { std.sys.Env } { std.num.parse_u64(setting(key)) ?? 0 }
+fn component(value: str) -> bool {
+    if value == "" || value == "." || value == ".." { return false }
+    for c in value.chars() {
+        if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') { return false }
+    }
+    true
+}
+fn checked_setting(key: str) -> str needs { std.sys.Env } fails { Problem } {
+    let value = setting(key)
+    if !component(value) { fail problem("Missing or invalid SOCRATES_${key}") }
+    value
+}
+fn check_scope(publishing: bool) needs { std.sys.Env } fails { Problem } {
+    let _ = checked_setting("OWNER")?
+    if setting("REPOSITORIES").is_empty() { fail problem("Missing SOCRATES_REPOSITORIES") }
+    for name in repos() {
+        if !component(name) { fail problem("Invalid repository in SOCRATES_REPOSITORIES") }
+    }
+    if publishing {
+        for key in ["APP_ID","INSTALLATION_ID","BOT_ID"] {
+            if setting_id(key) == 0 { fail problem("Missing or invalid SOCRATES_${key}") }
+        }
+    }
+}
+fn mentions() -> Vec<str> needs { std.sys.Env } {
+    let names: Vec<str> = ["/socrates","@socrates","@sOCRates"]
+    for name in setting("MENTIONS").split(",") {
+        if component(name) { names.push("@${name}") }
+    }
+    names
+}

@@ -87,7 +87,7 @@ fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str
     let info = api(home,"${p.path}/artifacts/${name}","PUT",data) catch {
         Problem { message } => { if !has(["http 403","http 404","http 413","http 422"],message) { fail problem(message) }; "" }
     }
-    let url = "https://github.com/example-owner/${p.repo}/pull/${p.id}"
+    let url = "https://github.com/${owner()}/${p.repo}/pull/${p.id}"
     let link = if number(info,"number") > 0 { "${url}/artifacts/${number(info,"number")}" } else { "" }
     if yes(r,"evidence_only") { return link }
     let inline = false
