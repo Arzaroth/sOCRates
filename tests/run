@@ -12,10 +12,10 @@ for d in /bin /sbin /lib /lib64; do
 done
 bwrap --unshare-net --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
     "${bind[@]}" --dev /dev --proc /proc --tmpfs /tmp --tmpfs /usr/local \
-    --ro-bind tests/fixture.py /usr/local/bin/ocr --ro-bind tests/fixture.py /usr/local/bin/git \
-    --ro-bind tests/fixture.py /usr/local/bin/curl --ro-bind "$work/key" /run/secrets/ocr-app \
+    --ro-bind "$2" /usr/local/bin/ocr --ro-bind "$2" /usr/local/bin/git \
+    --ro-bind "$2" /usr/local/bin/curl --ro-bind "$work/key" /run/secrets/ocr-app \
     --ro-bind "$work/config" /run/ocr/config.json --ro-bind "$1" /socrates \
     --ro-bind "$(command -v kcov)" /coverage --ro-bind "$PWD/src" "$PWD/src" \
-    --bind "$work" /work --ro-bind tests/integration.py /test.py --chdir /work \
+    --bind "$work" /work --ro-bind "$3" /integration --chdir /work \
     --clearenv --setenv HOME /work --setenv PATH /usr/local/bin:/usr/bin:/bin \
-    --setenv LANG C.UTF-8 /usr/bin/python3 -I /test.py
+    --setenv LANG C.UTF-8 /integration

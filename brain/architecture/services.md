@@ -6,6 +6,8 @@ The worker accepts a bounded POST over the control network. Each request gets an
 
 Host commands create a scoped project configuration or change the fallback under the Remuda lock. A generic CPU target lets the binary run on the compatible host. The compiler stays on the build machine.
 
+The [integration driver](../../testkit/integration.blood) launches the compiled service under kcov. Bubblewrap mounts one [Blood fixture executable](../../testkit/fixture.blood) at the Git, OCR and curl paths. The Git fixture redirects fetches to a local repository. The other fixtures serve deterministic responses without reaching providers.
+
 ## Sources
 
 [Compose](../../compose.yaml), [launcher](../../deploy/service), [worker](../../src/worker.blood), [GitHub](../../src/github.blood), [routing](../../src/routing.blood), [test sandbox](../../tests/run).

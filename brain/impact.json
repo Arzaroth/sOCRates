@@ -12,7 +12,7 @@
   ],
   "brain/features/reviews.md": [
     "src/*.blood",
-    "tests/*.py",
+    "testkit/*.blood",
     ".repo/scenario.py"
   ]
 }

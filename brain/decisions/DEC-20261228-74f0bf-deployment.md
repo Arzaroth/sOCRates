@@ -14,7 +14,7 @@
 
 **Where** `compose.yaml`, `Dockerfile`, `.dockerignore`, `deploy/service`, `systemd/*`, `.github/workflows/ocr.yml`, `.github/actionlint.yaml`, `src/routing.blood`, `src/io.blood`
 
-**Tests** `tests/integration.py` exercises synthetic repositories, signature generation, stale metadata and reversible fallback. `tests/run` denies external networking.
+**Tests** `testkit/integration.blood` exercises synthetic repositories, signature generation, stale metadata and reversible fallback. `tests/run` denies external networking.
 
 **Evidence** The private runner and proxy predate the rewrite. The new launcher uses socat with the same socket paths.
 

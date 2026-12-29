@@ -14,7 +14,7 @@
 
 **Where** `src/policy.blood#plan`, `src/controller.blood#obtain`, `src/worker.blood#review`, `src/github.blood#eligible`
 
-**Tests** `src/policy_tests.blood` checks the cap. `tests/integration.py` replays retries, over-limit previews and publication failures.
+**Tests** `src/policy_tests.blood` checks the cap. `testkit/integration.blood` replays retries, over-limit previews and publication failures.
 
 **Evidence** The pre-migration controller and worker at 442c059 enforce the limits. The original implementation dates from December 2026. Individual historical decision owners are unknown.
 

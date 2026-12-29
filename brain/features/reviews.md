@@ -8,4 +8,4 @@ The publisher checks the current base, head and eligibility before posting. A ca
 
 ## Sources
 
-[Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../tests/integration.py).
+[Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../testkit/integration.blood).
