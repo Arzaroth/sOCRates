@@ -2,6 +2,7 @@
   "brain/architecture/services.md": [
     "Dockerfile",
     "compose.yaml",
+    "compose.dashboard.yaml",
     "deploy/*",
     "systemd/*",
     "src/routing.blood",
@@ -9,6 +10,13 @@
     "src/io.blood",
     "tests/run",
     ".github/workflows/ocr.yml"
+  ],
+  "brain/features/dashboard.md": [
+    "web/**",
+    "src/dashboard.blood",
+    "src/controller.blood",
+    "compose.dashboard.yaml",
+    "deploy/Caddyfile"
   ],
   "brain/features/reviews.md": [
     "src/*.blood",

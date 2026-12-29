@@ -8,6 +8,8 @@ Host commands create a scoped project configuration or change the fallback under
 
 The [integration driver](../../testkit/integration.blood) launches the compiled service under kcov. Bubblewrap mounts one [Blood fixture executable](../../testkit/fixture.blood) at the Git, OCR and curl paths. The Git fixture redirects fetches to a local repository. The other fixtures serve deterministic responses without reaching providers.
 
+An [optional Compose overlay](../../compose.dashboard.yaml) adds a dedicated loopback listener. Only the publisher writes to the dashboard directory. Caddy reads static assets and two JSON files and has no access to the App key, dispatch socket, ledger or worker network. A write failure logs an error without changing the review outcome. See [the data contract](../features/dashboard.md).
+
 ## Sources
 
 [Compose](../../compose.yaml), [launcher](../../deploy/service), [worker](../../src/worker.blood), [GitHub](../../src/github.blood), [routing](../../src/routing.blood), [test sandbox](../../tests/run).
