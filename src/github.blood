@@ -108,13 +108,14 @@ fn status(home: str, p: Pull, state: str, description: str, link: str, baseline_
         Problem { message } => { if !has(["http 403","http 404"],message) { fail problem(message) }; "" }
     }
 }
-fn publish_baseline(home: str, p: Pull, result: str) needs { std.sys.Host } fails { Problem } {
+fn publish_baseline(home: str, p: Pull, result: str) -> str needs { std.sys.Host } fails { Problem } {
     let entries = get(result,"baseline")
     let expected = pins()
     let changed: Vec<str> = []
     for path in keys(expected) { if text(expected,path) != text(entries,path) { changed.push(path.clone()) } }
     if changed.is_empty() { status(home,p,"success","Managed files and manifest match the approved baseline","",true)? }
     else { status(home,p,"failure",join(["Review baseline changes: ",std.text.join(changed,", ")]),"",true)? }
+    if changed.is_empty() { "match" } else { "changed" }
 }
 fn upsert(home: str, p: Pull, comments: Vec<str>, body: str, notice: bool, create: bool) needs { std.sys.Host } fails { Problem } {
     let prefix = if notice { "<!-- ocr-notice-v1 ${p.repo} ${p.id} -->" } else { p.prefix.clone() }

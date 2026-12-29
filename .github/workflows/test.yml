@@ -49,3 +49,4 @@ jobs:
       - run: mise run check
       - run: mise x -- .repo/test
       - run: docker compose config --quiet
+      - run: docker compose -f compose.yaml -f compose.dashboard.yaml config --quiet

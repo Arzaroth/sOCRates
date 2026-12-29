@@ -9,3 +9,7 @@ dispatch/
 
 /.blood/
 /target/
+/dashboard/
+/web/node_modules/
+/web/dist/
+/.impeccable/

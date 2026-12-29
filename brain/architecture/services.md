@@ -8,6 +8,8 @@ Host commands create a scoped project configuration or change the fallback under
 
 The [integration driver](../../testkit/integration.blood) launches the compiled service under kcov. Bubblewrap mounts one [Blood fixture executable](../../testkit/fixture.blood) at the Git, OCR and curl paths. The Git fixture redirects fetches to a local repository. The other fixtures serve deterministic responses without reaching providers.
 
+An [optional Compose overlay](../../compose.dashboard.yaml) adds a dedicated loopback listener. Only the publisher writes to the dashboard directory. Caddy reads static assets and two JSON files and has no access to the App key, dispatch socket, ledger or worker network. A write failure logs an error without changing the review outcome. See [the data contract](../features/dashboard.md).
+
 [Deployment settings](../../deployment.env.example) supply the repository scope to both processes. Only the publisher receives the installation identity. The host resolves provider account names locally. The public repository uses hosted CI. An operator may run the [manual workflow](../../deploy/dispatch.yml) in a separate private control repository.
 
 The [hosted test job](../../.github/workflows/test.yml) probes Bubblewrap as the runner user. If Ubuntu restricts user namespaces and the probe fails, the job grants namespace creation to `/usr/bin/bwrap` through an AppArmor profile on the disposable runner. The probe must then pass. The tests still use a separate network namespace and run as the runner user.
