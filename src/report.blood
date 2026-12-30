@@ -32,7 +32,10 @@ fn verdict(r: str) -> str {
 fn cause(report: str) -> str {
     let done = number(report,"done")
     let selected = number(report,"selected")
-    if yes(report,"too_large") { return "${number(report,"reviewable")} reviewable files, limit 30" }
+    if yes(report,"too_large") {
+        let tokens = number(report,"estimate")
+        return if tokens > 0 { "About ${tokens/1000}k tokens to review, limit 600k" } else { "${number(report,"reviewable")} reviewable files, limit 30" }
+    }
     match text(report,"reason") {
         "budget" => "Token budget used up after ${done} of ${selected} files",
         "incomplete" => "Only ${done} of ${selected} files completed",
@@ -41,6 +44,13 @@ fn cause(report: str) -> str {
         "range" => "The branch was rebased or merged since the last review",
         _ => "The review worker failed",
     }
+}
+fn advice(report: str, retry: bool) -> str {
+    let split = if text(report,"previous") != "" { "If possible, move some of the new changes to a separate PR." }
+        else { "If possible, split this PR into smaller ones that can be reviewed on their own." }
+    if yes(report,"too_large") { return "No review attempt was used. ${split} A new commit or base is checked again." }
+    if retry { return "The second and final attempt runs on this commit at the next scan." }
+    "No model review attempts remain for this PR. New commits only get Git evidence."
 }
 fn repr(s: str) -> str {
     let quote = if s.contains("'") && !s.contains("\"") { "\"" } else { "'" }

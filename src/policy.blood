@@ -82,6 +82,15 @@ fn complete(result: str, ok: bool, budget: u64) -> str {
     obj([kv("reason",reason),num("tokens",tokens),num("budget",budget),num("selected",selected),num("done",done)])
 }
 
+// OCR plans each file, then assumes seven rounds that resend its diff and 2,000 prompt tokens.
+fn estimate(files: Vec<str>) -> u64 {
+    let tokens: u64 = 0
+    for f in files {
+        if yes(f,"will_review") { tokens += 21300 + 135 * (number(f,"insertions") + number(f,"deletions")) }
+    }
+    tokens
+}
+
 fn added(patch: str, line: u64) -> bool {
     if line == 0 { return false }
     for row in patch.lines() {

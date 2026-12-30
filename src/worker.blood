@@ -108,6 +108,8 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     let selected: u64 = 0
     for file in files { if yes(file,"will_review") { selected += 1 } }
     if !valid(preview) || !get(preview,"files").starts_with("[") || selected != count { fail problem("preview") }
+    let tokens = estimate(files)
+    if tokens > 600000 { return obj(["\"too_large\":true",num("estimate",tokens),pair("baseline",entries)]) }
     let facts = evidence(home,start,head,files)
     facts = change(facts,"baseline",entries)
     if count == 0 {

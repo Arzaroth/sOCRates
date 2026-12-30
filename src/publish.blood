@@ -111,9 +111,6 @@ fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str
 fn decline(home: str, p: Pull, report: str, retry: bool) needs { std.sys.Host } fails { Problem } {
     let comments = latest(home,p,false)?
     let reason = cause(report)
-    let action = if yes(report,"too_large") { "No review attempt was used. Split the change to get under the limit. A new commit or base is checked again." }
-        else if retry { "The second and final attempt runs on this commit at the next scan." }
-        else { "No model review attempts remain for this PR. New commits only get Git evidence." }
     status(home,p,"error","Not reviewed · ${reason}","",false)?
-    upsert(home,p,comments,"### sOCRates · Not reviewed\n\n\x60${clip(p.head,12)}\x60 · ${reason}\n\n${action}",true,true)?
+    upsert(home,p,comments,"### sOCRates · Not reviewed\n\n\x60${clip(p.head,12)}\x60 · ${reason}\n\n${advice(report,retry)}",true,true)?
 }

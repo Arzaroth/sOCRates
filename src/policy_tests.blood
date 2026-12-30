@@ -87,6 +87,18 @@ test "reject incomplete runs and sanitize untrusted prose" {
     assert !block("@owner").contains("@")
 }
 
+test "size estimate counts reviewed files and suggests a smaller PR" {
+    let file = obj([kv("path","a"),"\"will_review\":true",num("insertions",1000),num("deletions",200)])
+    let skipped = change(file,"will_review","false")
+    assert estimate([]) == 0 && estimate([skipped.clone()]) == 0
+    assert estimate([file.clone(),skipped,file.clone()]) == 366600
+    let large = obj(["\"too_large\":true",num("estimate",626400)])
+    assert cause(large) == "About 626k tokens to review, limit 600k"
+    assert cause("{\"too_large\":true,\"reviewable\":31}") == "31 reviewable files, limit 30"
+    assert advice(large,false).contains("split this PR into smaller ones")
+    assert advice(change(large,"previous",q("a")),false).contains("move some of the new changes")
+}
+
 test "configuration cannot broaden trust or escape a directory" {
     for name in ["","..",".","a/b","x y","a?b","x#frag","%2f","demo,other","a\nb"] {
         assert !component(name)

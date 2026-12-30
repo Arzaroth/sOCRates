@@ -24,8 +24,9 @@ priv fn local_git(args: Vec<str>) needs { std.sys.Host } fails { std.sys.IoError
 priv fn ocr(args: Vec<str>, scenario: str) -> str {
     if socrates.has(args,"--preview") {
         let count: u64 = if scenario == "large" { 31 } else if scenario == "empty" { 0 } else { 1 }
+        let lines: u64 = if scenario == "heavy" { 4300 } else { 1 }
         let files = if count == 0 { "[]" } else {
-            r#"[{"path":"maths.py","will_review":true,"insertions":1,"deletions":1}]"#
+            "[{\"path\":\"maths.py\",\"will_review\":true,\"insertions\":${lines},\"deletions\":1}]"
         }
         return "{\"files\":${files},\"reviewable_count\":${count},\"excluded_count\":0}"
     }
@@ -69,6 +70,9 @@ priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std
     }
     if scenario == "large" {
         return "{\"too_large\":true,\"reviewable\":31,\"limit\":30,\"baseline\":{}}\n200"
+    }
+    if scenario == "heavy" {
+        return "{\"too_large\":true,\"estimate\":601935,\"baseline\":{}}\n200"
     }
     if socrates.yes(body,"baseline_only") || scenario == "range" {
         let evidence = socrates.yes(body,"evidence_only")
