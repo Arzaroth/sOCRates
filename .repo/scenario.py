@@ -12,8 +12,8 @@ PATHS = ("src/", "testkit/measure.blood", "package.blood", "package.lock")
 NODE = False
 WORKLOAD = "Process startup and 1,000 added-line checks on a fixed patch"
 SCENE = None
-VERSION = "0.0.25"
-DIGEST = "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+VERSION = "0.0.28"
+DIGEST = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
 PATCH = "@@ -1 +1,2 @@\n-old\n+one\n+two\n@@ -9 +10 @@\n-a\n+b\n"
 
 
