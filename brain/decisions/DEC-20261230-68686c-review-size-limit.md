@@ -18,6 +18,6 @@
 
 **Tests** `src/policy_tests.blood` checks the cap, estimate and notice text. `testkit/integration.blood` replays retries, budget stops, declined ranges and publication failures with `testkit/fixture.blood`.
 
-**Evidence** The estimate follows OCR 1.14.14, which charges eight passes over each file's diff and prompt. Diffs averaged 61 bytes per changed line, about 135 tokens over those passes. Of 141 model runs since 2026-12-18, all 114 that completed were estimated below 565,000 tokens. Three first reviews ran out of budget, at estimates of 626,000 and above. Each repeated its file count on retry. The estimate did not separate follow-ups that passed from the one that failed, so they have no lower limit.
+**Evidence** The estimate follows OCR 1.14.14, which charges eight passes over each file's diff and prompt. Diffs averaged 61 bytes per changed line, about 135 tokens over those passes. Of 141 model runs since 2026-12-18, all 114 that completed were estimated at 565,350 tokens or less. Three first reviews ran out of budget, at estimates of 626,000 and above. Each repeated its file count on retry. The estimate did not separate follow-ups that passed from the one that failed, so they have no lower limit.
 
 **Revisit** Recalibrate after an OCR upgrade or a change of model or budget.
