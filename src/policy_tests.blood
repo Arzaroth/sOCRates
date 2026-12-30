@@ -98,8 +98,8 @@ test "size estimate counts reviewed files and suggests a smaller PR" {
     let skipped = change(file,"will_review","false")
     assert estimate([]) == 0 && estimate([skipped.clone()]) == 0
     assert estimate([file.clone(),skipped,file.clone()]) == 366600
-    let large = obj(["\"too_large\":true",num("estimate",626400)])
-    assert cause(large) == "About 626k tokens to review, limit 600k"
+    let large = obj(["\"too_large\":true",num("estimate",847550)])
+    assert cause(large) == "About 847k tokens to review, limit 750k"
     assert cause("{\"too_large\":true,\"reviewable\":31}") == "31 reviewable files, limit 30"
     assert advice(large,false).contains("split this PR into smaller ones")
     assert advice("{\"reason\":\"budget\",\"remaining\":1}",false).contains("can use the remaining attempt")

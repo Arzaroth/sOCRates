@@ -34,7 +34,7 @@ fn cause(report: str) -> str {
     let selected = number(report,"selected")
     if yes(report,"too_large") {
         let tokens = number(report,"estimate")
-        return if tokens > 0 { "About ${tokens/1000}k tokens to review, limit 600k" } else { "${number(report,"reviewable")} reviewable files, limit 30" }
+        return if tokens > 0 { "About ${tokens/1000}k tokens to review, limit 750k" } else { "${number(report,"reviewable")} reviewable files, limit 30" }
     }
     match text(report,"reason") {
         "budget" => "Token budget used up after ${done} of ${selected} files",

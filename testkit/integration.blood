@@ -133,7 +133,7 @@ priv fn review(h: History) -> str needs { std.sys.Host } fails { socrates.Proble
     assert socrates.text(range,"reason") == "range" && socrates.yes(range,"evidence_only")
     assert socrates.yes(job("large",h.request,200)?,"too_large") && events("")?.is_empty()
     let heavy = job("heavy",h.request,200)?
-    assert socrates.yes(heavy,"too_large") && socrates.number(heavy,"estimate") == 601935
+    assert socrates.yes(heavy,"too_large") && socrates.number(heavy,"estimate") == 750435
     assert socrates.yes(job("empty",h.request,200)?,"skipped")
     assert socrates.text(job("partial",h.request,502)?,"reason") == "budget"
     let delta = job("delta",socrates.change(h.request,"previous",socrates.q(h.middle)),200)?
@@ -291,7 +291,7 @@ priv fn permissions(h: History) needs { std.sys.Host } fails { socrates.Problem,
     reset("")?
     assert initial(scan("heavy",h.pr,true)?,h)
     let notice = socrates.text(events("/comments")?[0],"body")
-    assert notice.contains("About 601k tokens to review") && notice.contains("No review attempt was used. If possible, split this PR")
+    assert notice.contains("About 750k tokens to review") && notice.contains("No review attempt was used. If possible, split this PR")
     assert socrates.get(socrates.load(LEDGER)?,"attempted") == "[]"
     let skip = socrates.change(h.pr,"body","\"/socrates skip\"")
     assert socrates.yes(scan("skip",skip,true)?[0],"baseline_only")
