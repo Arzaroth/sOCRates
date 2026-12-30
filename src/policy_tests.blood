@@ -30,6 +30,12 @@ test "attempt ledger and delta" {
     assert plan(first,"",b,a,false) == Plan.Baseline
     let retry = change(first,"worker_502",q(a))
     assert plan(retry,"",a,b,false) == Plan.Initial
+    let stopped = change(first,"budget_stop",q(a))
+    assert plan(stopped,"",a,b,false) == Plan.Done
+    assert plan(stopped,"",b,a,false) == Plan.Initial
+    assert plan(change(stopped,"blocked","true"),"",b,a,false) == Plan.Baseline
+    assert plan(reserve(stopped,"",b),"",a.replace("a","c"),a,false) == Plan.Baseline
+    assert text(reserve(stopped,"",b),"budget_stop") == ""
     let last = reserve(retry,"",a)
     assert plan(last,"",b,a,false) == Plan.Baseline
     assert plan(last,"",a,b,false) == Plan.Done
@@ -96,6 +102,8 @@ test "size estimate counts reviewed files and suggests a smaller PR" {
     assert cause(large) == "About 626k tokens to review, limit 600k"
     assert cause("{\"too_large\":true,\"reviewable\":31}") == "31 reviewable files, limit 30"
     assert advice(large,false).contains("split this PR into smaller ones")
+    assert advice("{\"reason\":\"budget\",\"remaining\":1}",false).contains("can use the remaining attempt")
+    assert advice("{\"reason\":\"budget\"}",false).starts_with("No model review attempts remain")
     assert advice(change(large,"previous",q("a")),false).contains("move some of the new changes")
 }
 

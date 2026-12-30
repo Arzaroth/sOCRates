@@ -72,10 +72,14 @@ fn obtain(mut board: Board, mut row: Revision, home: str, p: Pull, file: str, st
     if too_large && model { save(path,state)? }
     if !too_large && !yes(response,"baseline_only") && (!model || !acceptable(response)) {
         if !skip {
-            let retry = model && attempts(state,pending).is_empty() && text(response,"error") == "502"
+            let first = model && attempts(state,pending).is_empty() && text(response,"error") == "502"
             let report = get(response,"report")
+            let stopped = first && text(report,"reason") == "budget"
+            let retry = first && !stopped
+            if stopped { report = change(report,"remaining","1") }
             let notice = obj([kv("head",p.head),pair("retry",std.json.encode(retry)),pair("report",if report != "" { report.clone() } else { "{}" })])
             let failed = change(change(saved,"skipped",""),"notice",notice)
+            if stopped { failed = change(failed,"budget_stop",q(p.head)) }
             if retry { failed = change(failed,"worker_502",q(p.head)) }
             save(path,failed)?
             announce(home,p,path,failed)?

@@ -50,6 +50,7 @@ fn advice(report: str, retry: bool) -> str {
         else { "If possible, split this PR into smaller ones that can be reviewed on their own." }
     if yes(report,"too_large") { return "No review attempt was used. ${split} A new commit or base is checked again." }
     if retry { return "The second and final attempt runs on this commit at the next scan." }
+    if number(report,"remaining") > 0 { return "This commit will not be retried. ${split} A new commit can use the remaining attempt." }
     "No model review attempts remain for this PR. New commits only get Git evidence."
 }
 fn repr(s: str) -> str {

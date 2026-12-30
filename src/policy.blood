@@ -56,8 +56,10 @@ fn plan(state: str, pending: str, head: str, base: str, skip: bool) -> Plan {
     let history = list(state,"history")
     let turns = attempts(state,pending)
     let retry = turns == [q(head)] && text(state,"worker_502") == head && history.is_empty() && !yes(state,"blocked")
+    let stopped = text(state,"budget_stop")
+    let smaller = stopped != "" && turns == [q(stopped)] && history.is_empty() && !yes(state,"blocked")
     if text(state,"baseline_head") == head || list(state,"too_large") == [q(head),q(base)] || (has(turns,q(head)) && !retry) { return .Done }
-    if turns.len() >= 2 || (!turns.is_empty() && history.is_empty() && !retry) || yes(state,"blocked") { return .Baseline }
+    if turns.len() >= 2 || (!turns.is_empty() && history.is_empty() && !retry && !smaller) || yes(state,"blocked") { return .Baseline }
     if history.is_empty() { return .Initial }
     let previous = text(history[history.len()-1],"head")
     if !sha(previous) { return .Baseline }
@@ -67,7 +69,7 @@ fn plan(state: str, pending: str, head: str, base: str, skip: bool) -> Plan {
 fn reserve(state: str, pending: str, head: str) -> str {
     let turns = attempts(state,pending)
     turns.push(q(head))
-    change(change(state,"worker_502",""),"attempted",array(turns))
+    change(change(change(state,"worker_502",""),"budget_stop",""),"attempted",array(turns))
 }
 
 fn complete(result: str, ok: bool, budget: u64) -> str {

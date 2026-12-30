@@ -66,8 +66,9 @@ priv fn comments(scenario: str, head: str) -> str {
 
 priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if socrates.has(["retry","failed","notice"],scenario) {
-        return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502"
+        return "{\"reason\":\"unavailable\",\"done\":0,\"selected\":2}\n502"
     }
+    if scenario == "budget" { return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502" }
     if scenario == "large" {
         return "{\"too_large\":true,\"reviewable\":31,\"limit\":30,\"baseline\":{}}\n200"
     }
