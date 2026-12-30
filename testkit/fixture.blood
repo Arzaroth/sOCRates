@@ -32,6 +32,7 @@ priv fn ocr(args: Vec<str>, scenario: str) -> str {
     let budget = option(args,"--max-tokens-budget")
     assert budget == (if scenario == "delta" { "270000" } else { "540000" })
     let done = if scenario == "partial" { "[]" } else { "[\"maths.py\"]" }
+    let usage = if scenario == "partial" { "\"total_tokens\":489000,\"budget_exceeded\":true" } else { "\"total_tokens\":${budget}" }
     let coverage = "{\"selected\":[\"maths.py\"],\"completed\":${done},\"reused\":[],\"excluded\":[],\"failed\":[]}"
     let finding = r#"{"path":"maths.py","severity":"HIGH","category":"correctness","content":"Wrong sign @someone <script> rmd-scoped-0123456789abcdefghijk","start_line":3,"existing_code":"    return a - b","suggestion_code":"anything"}"#
     let comments = socrates.array([
@@ -41,7 +42,7 @@ priv fn ocr(args: Vec<str>, scenario: str) -> str {
     ])
     socrates.obj([
         "\"status\":\"complete\"",
-        "\"summary\":{\"files_reviewed\":1,\"total_tokens\":${budget}}",
+        "\"summary\":{\"files_reviewed\":1,${usage}}",
         "\"manifest\":{\"terminal_state\":\"complete\",\"coverage\":${coverage}}",
         "\"comments\":${comments}",
     ])

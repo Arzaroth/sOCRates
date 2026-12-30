@@ -73,11 +73,12 @@ fn reserve(state: str, pending: str, head: str) -> str {
 fn complete(result: str, ok: bool, budget: u64) -> str {
     let manifest = get(result,"manifest")
     let cov = get(manifest,"coverage")
-    let tokens = number(get(result,"summary"),"total_tokens")
+    let usage = get(result,"summary")
+    let tokens = number(usage,"total_tokens")
     let selected = list(cov,"selected").len()
     let done = list(cov,"completed").len() + list(cov,"reused").len()
     if ok && text(result,"status") == "complete" && text(manifest,"terminal_state") == "complete" && selected > 0 && done == selected && list(cov,"failed").is_empty() { return "" }
-    let reason = if manifest == "" { "failed" } else if tokens >= budget { "budget" } else if tokens == 0 { "unavailable" } else { "incomplete" }
+    let reason = if manifest == "" { "failed" } else if yes(usage,"budget_exceeded") || tokens >= budget { "budget" } else if tokens == 0 { "unavailable" } else { "incomplete" }
     obj([kv("reason",reason),num("tokens",tokens),num("budget",budget),num("selected",selected),num("done",done)])
 }
 

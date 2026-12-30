@@ -78,6 +78,9 @@ test "reject incomplete runs and sanitize untrusted prose" {
     assert text(complete(result,false,270000),"reason") == "budget"
     assert text(complete(result,false,540000),"reason") == "incomplete"
     assert text(complete(result.replace("270000","0"),false,540000),"reason") == "unavailable"
+    let stopped = result.replace("270000}","270000,\"budget_exceeded\":true}")
+    assert text(complete(stopped,false,540000),"reason") == "budget"
+    assert complete(stopped,true,540000) == ""
     assert !valid("{}[]")
     assert clean("ok rmd-scoped-0123456789abcdefghijk.") == "ok [redacted]."
     assert html("<script>") == "&lt;script&gt;"
