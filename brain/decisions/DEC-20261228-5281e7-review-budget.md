@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The implementing agent recorded the migration under the maintainer's Blood and new-repo request.
 

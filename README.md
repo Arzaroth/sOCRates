@@ -24,9 +24,11 @@ The publisher still runs the Git-only baseline check and sets `OCR / review` to 
 
 A maintainer can use the review command on a draft. A general dispatch never overrides draft status. A new head needs a new approval. The controller checks again just before publishing one advisory PR comment as sOCRates. It skips a head with an existing matching report. It reports exclusions explicitly and rejects incomplete results. If publication fails, the runner retains the report for the next scan. Each PR gets at most two automatic OCR attempts across all heads and dispatches. The serialized publisher records each turn in persistent history before starting work. Failed attempts count. Publication retries reuse the cached result.
 
-If the worker returns HTTP 502 on the first review, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
+If the worker returns HTTP 502 on the first review for any reason except the token budget, the next eligible scan of the same head can spend the second and final attempt on the original scope. The publisher records the failed SHA in `worker_502` and consumes it when reserving turn two, before calling the worker. A second failure ends model work. A different head gets only Git evidence after an unpublished first attempt. A commit that runs out of token budget is never retried. The publisher records it in `budget_stop`, and a different head can use the second attempt for an initial review. Timeouts, other errors, missing history with an existing report, rewritten history and merge commits do not qualify.
 
 The worker declines a range with more than 30 reviewable files before any model call. The limit is in [the worker](src/worker.blood) and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
+
+The worker also declines a range that OCR would need more than about 600,000 tokens to review. It estimates 21,300 tokens per reviewable file plus 135 per changed line. The ledger and attempt are handled as for the file limit. The notice suggests a smaller PR. An estimate below the limit does not guarantee that a review finishes.
 
 The worker adds `**/*.blood` to OCR's file selection for preview and review. Root and nested Blood files count toward the same 30-file limit as other languages. The smoke check uses a synthetic Blood diff.
 
@@ -41,11 +43,12 @@ When a review does not run, the publisher posts the reason in one notice comment
 | Notice | Cause |
 | --- | --- |
 | `N reviewable files, limit 30` | The range is too large. No attempt was used. |
-| `Token budget used up` | OCR reached its token budget before finishing every file. |
+| `About Nk tokens to review, limit 600k` | The range is too large for the token budget. No attempt was used. |
+| `Token budget used up` | OCR stopped to stay within its token budget. The same commit is not retried. |
 | `Only N of M files completed` | OCR stopped early for another reason. |
 | `The model backend did not respond` | OCR received no tokens. Check `remuda-serve.service`. |
 | `The review ran out of time` | OCR passed the worker's nine-minute limit. |
-| `The branch was rebased or merged` | The final review has no safe range. The attempt stays spent. |
+| `The branch was rebased or merged` | The final review has no safe range. No attempt was used. A later head qualifies if it still contains the last reviewed commit, with no merge commits after it. |
 | `The review worker failed` | Anything else. Check the worker logs. |
 
 The publisher updates one PR summary and one `ocr-review` HTML artifact associated with the reviewed commit. Enable Pull Request Artifacts in GitHub Feature Preview to see it. Reviewers without the preview can use the summary and inline discussions. A GitHub rejection of the artifact or inline locations falls back to the comment.
