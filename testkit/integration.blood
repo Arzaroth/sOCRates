@@ -129,7 +129,8 @@ priv fn review(h: History) -> str needs { std.sys.Host } fails { socrates.Proble
     assert socrates.has(edges,r#"["maths.py","lib.py"]"#)
     assert socrates.has(edges,r#"[".github/workflows/test.yml","Tool cache"]"#)
     let rewritten = socrates.change(h.request,"previous",socrates.q("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
-    assert socrates.text(job("range",rewritten,200)?,"reason") == "range"
+    let range = job("range",rewritten,200)?
+    assert socrates.text(range,"reason") == "range" && socrates.yes(range,"evidence_only")
     assert socrates.yes(job("large",h.request,200)?,"too_large") && events("")?.is_empty()
     let heavy = job("heavy",h.request,200)?
     assert socrates.yes(heavy,"too_large") && socrates.number(heavy,"estimate") == 601935
@@ -258,6 +259,13 @@ priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, st
     let prior = socrates.change(socrates.list(old,"history")[0],"head",socrates.q(h.middle))
     let state = socrates.change(old,"attempted","[\"${h.middle}\"]")
     reset(socrates.change(state,"history",socrates.array([prior])))?
+    let followup = socrates.load(LEDGER)?
+    assert socrates.text(scan("range",h.pr,true)?[0],"previous") == h.middle
+    let blocked = socrates.load(LEDGER)?
+    assert socrates.list(blocked,"attempted") == [socrates.q(h.middle)] && socrates.text(blocked,"baseline_head") == h.head
+    assert socrates.text(events("/comments")?[0],"body").contains("No review attempt was used. The follow-up needs")
+    assert scan("range",h.pr,true)?.is_empty()
+    reset(followup)?
     assert socrates.text(scan("patch",h.pr,true)?[0],"previous") == h.middle
     assert !events("/comments/126")?.is_empty() && events("/reviews")?.is_empty()
     reset("")?

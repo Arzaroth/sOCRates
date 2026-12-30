@@ -90,7 +90,7 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     }
     let fork = git(home,["merge-base",base.clone(),head.clone()])?
     let delta = !previous.is_empty()
-    if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(only,"reason",q("range")) }
+    if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(static_evidence(home,base,head,only) ?? only.clone(),"reason",q("range")) }
     let start = if delta { previous.clone() } else { fork.clone() }
     let policy = review_scope()
     if delta { policy.push(" Only new major failures in this follow-up.") }

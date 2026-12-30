@@ -104,6 +104,7 @@ test "size estimate counts reviewed files and suggests a smaller PR" {
     assert advice(large,false).contains("split this PR into smaller ones")
     assert advice("{\"reason\":\"budget\",\"remaining\":1}",false).contains("can use the remaining attempt")
     assert advice("{\"reason\":\"budget\"}",false).starts_with("No model review attempts remain")
+    assert advice(obj([kv("reason","range"),kv("previous","0123456789abcdef")]),false).contains("still contains \x600123456789ab\x60")
     assert advice(change(large,"previous",q("a")),false).contains("move some of the new changes")
 }
 
