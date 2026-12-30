@@ -20,7 +20,7 @@ const note = computed(() => {
     failed: 'The worker did not publish a complete review. Failed attempts count toward the limit.',
     retry: 'The first request failed. The same head can use the second attempt on the next eligible scan.',
     draft: 'Drafts need an explicit review request for this commit.',
-    large: 'More than 30 reviewable files. This range did not use an attempt.',
+    large: 'Too many files or tokens to review. This range did not use an attempt. Try a smaller PR.',
     skipped: 'The PR description requested a skip. The baseline is independent.',
     interrupted: 'The previous scan stopped before recording a result. Verify the review on GitHub.',
     running: 'Waiting for the worker. File and finding counts arrive with the report.',

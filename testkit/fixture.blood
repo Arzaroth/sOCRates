@@ -24,14 +24,16 @@ priv fn local_git(args: Vec<str>) needs { std.sys.Host } fails { std.sys.IoError
 priv fn ocr(args: Vec<str>, scenario: str) -> str {
     if socrates.has(args,"--preview") {
         let count: u64 = if scenario == "large" { 31 } else if scenario == "empty" { 0 } else { 1 }
+        let lines: u64 = if scenario == "heavy" { 4300 } else { 1 }
         let files = if count == 0 { "[]" } else {
-            r#"[{"path":"maths.py","will_review":true,"insertions":1,"deletions":1}]"#
+            "[{\"path\":\"maths.py\",\"will_review\":true,\"insertions\":${lines},\"deletions\":1}]"
         }
         return "{\"files\":${files},\"reviewable_count\":${count},\"excluded_count\":0}"
     }
     let budget = option(args,"--max-tokens-budget")
     assert budget == (if scenario == "delta" { "270000" } else { "540000" })
     let done = if scenario == "partial" { "[]" } else { "[\"maths.py\"]" }
+    let usage = if scenario == "partial" { "\"total_tokens\":489000,\"budget_exceeded\":true" } else { "\"total_tokens\":${budget}" }
     let coverage = "{\"selected\":[\"maths.py\"],\"completed\":${done},\"reused\":[],\"excluded\":[],\"failed\":[]}"
     let finding = r#"{"path":"maths.py","severity":"HIGH","category":"correctness","content":"Wrong sign @someone <script> rmd-scoped-0123456789abcdefghijk","start_line":3,"existing_code":"    return a - b","suggestion_code":"anything"}"#
     let comments = socrates.array([
@@ -41,7 +43,7 @@ priv fn ocr(args: Vec<str>, scenario: str) -> str {
     ])
     socrates.obj([
         "\"status\":\"complete\"",
-        "\"summary\":{\"files_reviewed\":1,\"total_tokens\":${budget}}",
+        "\"summary\":{\"files_reviewed\":1,${usage}}",
         "\"manifest\":{\"terminal_state\":\"complete\",\"coverage\":${coverage}}",
         "\"comments\":${comments}",
     ])
@@ -64,10 +66,14 @@ priv fn comments(scenario: str, head: str) -> str {
 
 priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if socrates.has(["retry","failed","notice"],scenario) {
-        return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502"
+        return "{\"reason\":\"unavailable\",\"done\":0,\"selected\":2}\n502"
     }
+    if scenario == "budget" { return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502" }
     if scenario == "large" {
         return "{\"too_large\":true,\"reviewable\":31,\"limit\":30,\"baseline\":{}}\n200"
+    }
+    if scenario == "heavy" {
+        return "{\"too_large\":true,\"estimate\":601935,\"baseline\":{}}\n200"
     }
     if socrates.yes(body,"baseline_only") || scenario == "range" {
         let evidence = socrates.yes(body,"evidence_only")

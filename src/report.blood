@@ -32,7 +32,10 @@ fn verdict(r: str) -> str {
 fn cause(report: str) -> str {
     let done = number(report,"done")
     let selected = number(report,"selected")
-    if yes(report,"too_large") { return "${number(report,"reviewable")} reviewable files, limit 30" }
+    if yes(report,"too_large") {
+        let tokens = number(report,"estimate")
+        return if tokens > 0 { "About ${tokens/1000}k tokens to review, limit 600k" } else { "${number(report,"reviewable")} reviewable files, limit 30" }
+    }
     match text(report,"reason") {
         "budget" => "Token budget used up after ${done} of ${selected} files",
         "incomplete" => "Only ${done} of ${selected} files completed",
@@ -41,6 +44,17 @@ fn cause(report: str) -> str {
         "range" => "The branch was rebased or merged since the last review",
         _ => "The review worker failed",
     }
+}
+fn advice(report: str, retry: bool) -> str {
+    let split = if text(report,"previous") != "" { "If possible, move some of the new changes to a separate PR." }
+        else { "If possible, split this PR into smaller ones that can be reviewed on their own." }
+    if yes(report,"too_large") { return "No review attempt was used. ${split} A new commit or base is checked again." }
+    if text(report,"reason") == "range" {
+        return "No review attempt was used. The follow-up needs a branch that still contains \x60${clip(text(report,"previous"),12)}\x60, without merge commits after it."
+    }
+    if retry { return "The second and final attempt runs on this commit at the next scan." }
+    if number(report,"remaining") > 0 { return "This commit will not be retried. ${split} A new commit can use the remaining attempt." }
+    "No model review attempts remain for this PR. New commits only get Git evidence."
 }
 fn repr(s: str) -> str {
     let quote = if s.contains("'") && !s.contains("\"") { "\"" } else { "'" }
@@ -71,7 +85,7 @@ fn classify(home: str, mut r: str, old: str) -> str needs { std.sys.Host } fails
 fn scope_line(p: Pull, r: str) -> str {
     let previous = text(r,"previous")
     if previous != "" { return "Final review (2/2) · ${clip(previous,12)}..${clip(p.head,12)} only. Earlier findings were not rechecked." }
-    "Initial review · One follow-up available on new commits."
+    if yes(r,"last") { "Initial review · No follow-up remains for this PR." } else { "Initial review · One follow-up available on new commits." }
 }
 fn summary(p: Pull, r: str, link: str, inline: bool) -> str {
     let lines: Vec<str> = [p.marker.clone(),scope_line(p,r),"### sOCRates · ${verdict(r)}","\x60${clip(p.head,12)}\x60 · ${number(r,"files")} reviewed · ${number(r,"excluded")} excluded"]

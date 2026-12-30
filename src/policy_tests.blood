@@ -30,6 +30,12 @@ test "attempt ledger and delta" {
     assert plan(first,"",b,a,false) == Plan.Baseline
     let retry = change(first,"worker_502",q(a))
     assert plan(retry,"",a,b,false) == Plan.Initial
+    let stopped = change(first,"budget_stop",q(a))
+    assert plan(stopped,"",a,b,false) == Plan.Done
+    assert plan(stopped,"",b,a,false) == Plan.Initial
+    assert plan(change(stopped,"blocked","true"),"",b,a,false) == Plan.Baseline
+    assert plan(reserve(stopped,"",b),"",a.replace("a","c"),a,false) == Plan.Baseline
+    assert text(reserve(stopped,"",b),"budget_stop") == ""
     let last = reserve(retry,"",a)
     assert plan(last,"",b,a,false) == Plan.Baseline
     assert plan(last,"",a,b,false) == Plan.Done
@@ -78,10 +84,28 @@ test "reject incomplete runs and sanitize untrusted prose" {
     assert text(complete(result,false,270000),"reason") == "budget"
     assert text(complete(result,false,540000),"reason") == "incomplete"
     assert text(complete(result.replace("270000","0"),false,540000),"reason") == "unavailable"
+    let stopped = result.replace("270000}","270000,\"budget_exceeded\":true}")
+    assert text(complete(stopped,false,540000),"reason") == "budget"
+    assert complete(stopped,true,540000) == ""
     assert !valid("{}[]")
     assert clean("ok rmd-scoped-0123456789abcdefghijk.") == "ok [redacted]."
     assert html("<script>") == "&lt;script&gt;"
     assert !block("@owner").contains("@")
+}
+
+test "size estimate counts reviewed files and suggests a smaller PR" {
+    let file = obj([kv("path","a"),"\"will_review\":true",num("insertions",1000),num("deletions",200)])
+    let skipped = change(file,"will_review","false")
+    assert estimate([]) == 0 && estimate([skipped.clone()]) == 0
+    assert estimate([file.clone(),skipped,file.clone()]) == 366600
+    let large = obj(["\"too_large\":true",num("estimate",626400)])
+    assert cause(large) == "About 626k tokens to review, limit 600k"
+    assert cause("{\"too_large\":true,\"reviewable\":31}") == "31 reviewable files, limit 30"
+    assert advice(large,false).contains("split this PR into smaller ones")
+    assert advice("{\"reason\":\"budget\",\"remaining\":1}",false).contains("can use the remaining attempt")
+    assert advice("{\"reason\":\"budget\"}",false).starts_with("No model review attempts remain")
+    assert advice(obj([kv("reason","range"),kv("previous","0123456789abcdef")]),false).contains("still contains \x600123456789ab\x60")
+    assert advice(change(large,"previous",q("a")),false).contains("move some of the new changes")
 }
 
 test "configuration cannot broaden trust or escape a directory" {

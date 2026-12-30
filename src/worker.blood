@@ -90,7 +90,7 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     }
     let fork = git(home,["merge-base",base.clone(),head.clone()])?
     let delta = !previous.is_empty()
-    if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(only,"reason",q("range")) }
+    if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(static_evidence(home,base,head,only) ?? only.clone(),"reason",q("range")) }
     let start = if delta { previous.clone() } else { fork.clone() }
     let policy = review_scope()
     if delta { policy.push(" Only new major failures in this follow-up.") }
@@ -108,6 +108,8 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     let selected: u64 = 0
     for file in files { if yes(file,"will_review") { selected += 1 } }
     if !valid(preview) || !get(preview,"files").starts_with("[") || selected != count { fail problem("preview") }
+    let tokens = estimate(files)
+    if tokens > 600000 { return obj(["\"too_large\":true",num("estimate",tokens),pair("baseline",entries)]) }
     let facts = evidence(home,start,head,files)
     facts = change(facts,"baseline",entries)
     if count == 0 {
