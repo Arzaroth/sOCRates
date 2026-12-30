@@ -12,6 +12,8 @@ The [worker](../../src/worker.blood) supplies the same [Blood include rule](../d
 
 The [publisher's configured baseline](../decisions/DEC-20261229-f7b794-repository-baselines.md) selects one set of approved Git objects for each repository. The worker reports the observed objects. A PR cannot pick its own profile.
 
+The [PR comparison](../../.repo/scenario.py) builds both Blood revisions with the same compiler. If the runner has no Blood executable on its search path, the comparison downloads the Linux x86-64 archive and checks its SHA-256 digest. Update the version and digest together with the [mise pin](../../.mise.toml).
+
 ## Sources
 
 [Policy](../../src/policy.blood), [ledger](../../src/controller.blood), [pins](../../src/pins.blood), [reports](../../src/report.blood), [publisher](../../src/publish.blood), [comparisons](../../src/comparison.blood), [replay tests](../../testkit/integration.blood).

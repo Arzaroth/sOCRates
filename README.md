@@ -144,7 +144,7 @@ The feed becomes available on the first scan. If the screen reports stale data, 
 
 ## Building and testing
 
-The runtime is Blood 0.0.25. Build on a Linux x86-64-v3 machine with mise and Clang 16 or newer. The [toolchain pin](.mise.toml) sets the binary target to x86-64 for compatibility with the production host. The App uses OpenSSL for signing and curl for HTTPS.
+The project uses Blood 0.0.28. Build on a Linux x86-64-v3 machine with mise and Clang 16 or newer. The [toolchain pin](.mise.toml) sets the binary target to x86-64 for compatibility with the production host. The App uses OpenSSL for signing and curl for HTTPS.
 
 Install kcov, bubblewrap, Git, OpenSSL, zip and unzip for the tests. The shared repository checks also require Python 3. The integration suite needs unprivileged user namespaces and ptrace for a child process. It runs in a private network namespace with a new test key, simulated endpoints and real local Git repositories.
 
