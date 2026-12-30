@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Decline a review estimated above 600,000 tokens without using an attempt, and suggest a smaller PR.
+- Decline a review estimated above 750,000 tokens without using an attempt, and suggest a smaller PR.
 - Stop retrying a commit that ran out of token budget. A new commit can use the remaining attempt.
 - Report budget stops as such when OCR stops just before its limit.
 - Return the attempt when a rebase or merge blocks the follow-up.

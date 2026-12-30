@@ -28,7 +28,7 @@ If the worker returns HTTP 502 on the first review for any reason except the tok
 
 The worker declines a range with more than 30 reviewable files before any model call. The limit is in [the worker](src/worker.blood) and counts the files OCR would review, not every changed file. Declining gives the reserved attempt back. The ledger records the head and base in `too_large`, so the PR is measured again after a new commit or a new base. The limit also applies to the final review, whose range still starts at the last published head.
 
-The worker also declines a range that OCR would need more than about 600,000 tokens to review. It estimates 21,300 tokens per reviewable file plus 135 per changed line. The ledger and attempt are handled as for the file limit. The notice suggests a smaller PR. An estimate below the limit does not guarantee that a review finishes.
+The worker also declines a range that OCR would need more than about 750,000 tokens to review. It estimates 21,300 tokens per reviewable file plus 135 per changed line. The ledger and attempt are handled as for the file limit. The notice suggests a smaller PR. An estimate below the limit does not guarantee that a review finishes.
 
 The worker adds `**/*.blood` to OCR's file selection for preview and review. Root and nested Blood files count toward the same 30-file limit as other languages. The smoke check uses a synthetic Blood diff.
 
@@ -43,7 +43,7 @@ When a review does not run, the publisher posts the reason in one notice comment
 | Notice | Cause |
 | --- | --- |
 | `N reviewable files, limit 30` | The range is too large. No attempt was used. |
-| `About Nk tokens to review, limit 600k` | The range is too large for the token budget. No attempt was used. |
+| `About Nk tokens to review, limit 750k` | The range is too large for the token budget. No attempt was used. |
 | `Token budget used up` | OCR stopped to stay within its token budget. The same commit is not retried. |
 | `Only N of M files completed` | OCR stopped early for another reason. |
 | `The model backend did not respond` | OCR received no tokens. Check `remuda-serve.service`. |
