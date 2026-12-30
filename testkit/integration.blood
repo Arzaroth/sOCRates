@@ -229,6 +229,12 @@ priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, st
     assert initial(scan("retry",h.pr,false)?,h)
     assert socrates.text(socrates.list(socrates.load("reviews.json")?,"revisions")[0],"review") == "retry"
     assert socrates.text(socrates.load(LEDGER)?,"worker_502") == h.head
+    let retried = socrates.load(LEDGER)?
+    assert initial(scan("normal",h.pr,true)?,h)
+    let last = socrates.text(events("/comments")?[0],"body")
+    assert last.contains("Initial review · No follow-up remains for this PR.")
+    assert socrates.text(events("/artifacts/ocr-review")?[0],"body").contains("No follow-up remains")
+    reset(retried)?
     assert initial(scan("failed",h.pr,false)?,h)
     let twice = [socrates.q(h.head),socrates.q(h.head)]
     assert socrates.list(socrates.load(LEDGER)?,"attempted") == twice
@@ -251,6 +257,7 @@ priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, st
     assert socrates.yes(scan("normal",h.pr,true)?[0],"baseline_only")
     let smaller = scan("patch",h.pr.replace(h.head,h.middle),true)?
     assert smaller.len() == 1 && socrates.keys(smaller[0]).len() == 3 && socrates.text(smaller[0],"head") == h.middle
+    assert socrates.text(events("/comments/126")?[0],"body").contains("No follow-up remains for this PR.")
     assert socrates.list(socrates.load(LEDGER)?,"attempted") == [socrates.q(h.head),socrates.q(h.middle)]
     reset("")?
     socrates.remove("reviews.json")?

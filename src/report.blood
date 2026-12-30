@@ -85,7 +85,7 @@ fn classify(home: str, mut r: str, old: str) -> str needs { std.sys.Host } fails
 fn scope_line(p: Pull, r: str) -> str {
     let previous = text(r,"previous")
     if previous != "" { return "Final review (2/2) · ${clip(previous,12)}..${clip(p.head,12)} only. Earlier findings were not rechecked." }
-    "Initial review · One follow-up available on new commits."
+    if yes(r,"last") { "Initial review · No follow-up remains for this PR." } else { "Initial review · One follow-up available on new commits." }
 }
 fn summary(p: Pull, r: str, link: str, inline: bool) -> str {
     let lines: Vec<str> = [p.marker.clone(),scope_line(p,r),"### sOCRates · ${verdict(r)}","\x60${clip(p.head,12)}\x60 · ${number(r,"files")} reviewed · ${number(r,"excluded")} excluded"]

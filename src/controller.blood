@@ -89,6 +89,7 @@ fn obtain(mut board: Board, mut row: Revision, home: str, p: Pull, file: str, st
     }
     let result = response.clone()
     if get(request,"previous") != "" { result = change(result,"previous",get(request,"previous")) }
+    else if model && !attempts(state,pending).is_empty() { result = change(result,"last","true") }
     if skip { return change(result,"skip","true") }
     save(file,obj([kv("head",p.head),kv("base",p.base),pair("result",result)]))?
     result
