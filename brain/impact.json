@@ -23,6 +23,7 @@
   "brain/features/reviews.md": [
     "src/*.blood",
     "testkit/*.blood",
+    ".mise.toml",
     ".repo/scenario.py"
   ]
 }
